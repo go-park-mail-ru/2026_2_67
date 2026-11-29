@@ -1,0 +1,36 @@
+package ordersclient
+
+import (
+	"context"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	orderContract "vibe_market/backend/contracts/order"
+)
+
+type GRPCRepo struct {
+	client     orderContract.OrderServiceClient
+	connection *grpc.ClientConn
+}
+
+func NewGRPCRepo(address string) (*GRPCRepo, error) {
+	connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return nil, err
+	}
+	return &GRPCRepo{client: orderContract.NewOrderServiceClient(connection), connection: connection}, nil
+}
+func (r *GRPCRepo) Close() error { return r.connection.Close() }
+func (r *GRPCRepo) SelectByProductIDAndBuyerID(productID, buyerID int64) ([]Order, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	response, err := r.client.CanBuyerReviewProduct(ctx, &orderContract.CanBuyerReviewProductRequest{ProductID: productID, BuyerID: buyerID})
+	if err != nil {
+		return nil, err
+	}
+	if !response.Allowed {
+		return nil, ErrOrdersNotFound
+	}
+	return []Order{{OrderStatusID: 4}}, nil
+}

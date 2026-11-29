@@ -1,9 +1,9 @@
 APP_DIR         ?= ./backend
 CMD_DIR         ?= $(APP_DIR)/app/cmd/server
-ONLINECONF_CMD  ?= ./backend/services/onlineconf-service/cmd
-AUTH_CMD        ?= ./backend/services/auth-service/cmd
-CATALOG_CMD     ?= ./backend/services/catalog-service/cmd
-ORDER_CMD       ?= ./backend/services/order-service/cmd
+ONLINECONF_CMD  ?= ./backend/services/onlineconf/cmd
+AUTH_CMD        ?= ./backend/services/auth/cmd
+CATALOG_CMD     ?= ./backend/services/catalog/cmd
+ORDER_CMD       ?= ./backend/services/order/cmd
 BIN_DIR         ?= $(APP_DIR)/bin
 BIN_NAME        ?= server
 ONLINECONF_BIN  ?= onlineconf

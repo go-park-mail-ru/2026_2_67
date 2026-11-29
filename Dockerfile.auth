@@ -7,7 +7,7 @@ RUN go mod download
 
 COPY . .
 
-RUN go build -o ./backend/bin/auth ./backend/services/auth-service/cmd
+RUN go build -o ./backend/bin/auth ./backend/services/auth/cmd
 
 FROM alpine:latest
 

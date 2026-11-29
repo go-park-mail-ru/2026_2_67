@@ -7,7 +7,7 @@ RUN go mod download
 
 COPY . .
 
-RUN go build -o ./backend/bin/onlineconf ./backend/services/onlineconf-service/cmd
+RUN go build -o ./backend/bin/onlineconf ./backend/services/onlineconf/cmd
 
 FROM alpine:latest
 

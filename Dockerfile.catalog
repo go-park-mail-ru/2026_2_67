@@ -7,7 +7,7 @@ RUN go mod download
 
 COPY . .
 
-RUN go build -o ./backend/bin/catalog ./backend/services/catalog-service/cmd
+RUN go build -o ./backend/bin/catalog ./backend/services/catalog/cmd
 
 FROM alpine:latest
 
