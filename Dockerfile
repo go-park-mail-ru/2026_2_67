@@ -7,7 +7,7 @@ RUN go mod download
 
 COPY . .
 
-RUN go build -o ./backend/bin/server ./backend/cmd/server
+RUN go build -o ./backend/bin/server ./backend/app/cmd/server
 
 FROM alpine:latest
 
