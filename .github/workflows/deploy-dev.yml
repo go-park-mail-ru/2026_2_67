@@ -37,7 +37,7 @@ jobs:
             docker compose stop || true
 
             echo "==> Сборка docker-контейнера"
-            docker compose build app auth onlineconf
+            docker compose build app auth onlineconf catalog
 
             echo "==> Запуск контейнеров в фоне (detached mode)"
             docker compose up -d

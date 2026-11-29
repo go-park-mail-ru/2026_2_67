@@ -1,0 +1,21 @@
+FROM golang:1.27-alpine AS builder
+
+WORKDIR /app
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+RUN go build -o ./backend/bin/catalog ./backend/services/catalog-service/cmd
+
+FROM alpine:latest
+
+WORKDIR /root/
+
+COPY --from=builder /app/backend/bin/catalog ./catalog
+
+ARG CATALOG_PORT=8083
+EXPOSE ${CATALOG_PORT}
+
+CMD ["./catalog"]

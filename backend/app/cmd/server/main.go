@@ -14,18 +14,12 @@ import (
 	"vibe_market/backend/app/internal/buyers"
 	buyerRepoStorage "vibe_market/backend/app/internal/buyers/repository/minio"
 	buyerRepoPostgres "vibe_market/backend/app/internal/buyers/repository/postgres"
-	"vibe_market/backend/app/internal/categories"
-	categoryRepoPostgres "vibe_market/backend/app/internal/categories/repository/postgres"
 	"vibe_market/backend/app/internal/common"
 	"vibe_market/backend/app/internal/onlineconf_client"
 	"vibe_market/backend/app/internal/orders"
 	orderRepoPostgres "vibe_market/backend/app/internal/orders/repository/postgres"
 	"vibe_market/backend/app/internal/pickup_points"
 	pickupPointRepoPostgres "vibe_market/backend/app/internal/pickup_points/repository/postgres"
-	"vibe_market/backend/app/internal/products"
-	productRepoPostgres "vibe_market/backend/app/internal/products/repository/postgres"
-	"vibe_market/backend/app/internal/sellers"
-	sellerRepoPostgres "vibe_market/backend/app/internal/sellers/repository/postgres"
 
 	"github.com/joho/godotenv"
 	minioClient "github.com/minio/minio-go/v7"
@@ -58,10 +52,6 @@ func main() {
 	basketRepo := buyerRepoPostgres.NewBasketRepo(postgresClient)
 	orderRepo := orderRepoPostgres.NewOrderRepo(postgresClient)
 	pickupPointRepo := pickupPointRepoPostgres.NewPickupPointRepo(postgresClient)
-	productRepo := productRepoPostgres.NewProductRepo(postgresClient)
-	productReviewRepo := productRepoPostgres.NewProductReviewRepo(postgresClient)
-	sellerRepo := sellerRepoPostgres.NewSellerRepo(postgresClient)
-	categoryRepo := categoryRepoPostgres.NewCategoryRepo(postgresClient)
 	minio, err := minioClient.New(fmt.Sprintf("%s:%s", os.Getenv("STORAGE_HOST"), os.Getenv("STORAGE_PORT")), &minioClient.Options{
 		Creds:  credentials.NewStaticV4(os.Getenv("STORAGE_USER"), os.Getenv("STORAGE_PASSWORD"), ""),
 		Secure: false,
@@ -98,11 +88,18 @@ func main() {
 	}
 	mainMux.Handle("/api/v1/auth/", authProxy)
 
-	productsMux := products.NewServeMux(productRepo, productReviewRepo, orderRepo, ocClient, logger, jwtSecret)
-	mainMux.Handle("/api/v1/products/", http.StripPrefix("/api/v1/products", productsMux))
-
-	categoriesMux := categories.NewServeMux(categoryRepo, logger)
-	mainMux.Handle("/api/v1/categories/", http.StripPrefix("/api/v1/categories", categoriesMux))
+	catalogURL := os.Getenv("CATALOG_URL")
+	if catalogURL == "" {
+		catalogURL = "http://localhost:8083"
+	}
+	catalogTarget, err := url.Parse(catalogURL)
+	if err != nil || (catalogTarget.Scheme != "http" && catalogTarget.Scheme != "https") || catalogTarget.Host == "" {
+		logger.Fatal("Неправильный адрес catalog-сервиса", zap.String("url", catalogURL))
+	}
+	catalogProxy := httputil.NewSingleHostReverseProxy(catalogTarget)
+	mainMux.Handle("/api/v1/products/", catalogProxy)
+	mainMux.Handle("/api/v1/categories/", catalogProxy)
+	mainMux.Handle("/api/v1/sellers/", catalogProxy)
 
 	buyersMux := buyers.NewServeMux(buyerRepo, basketRepo, userRepo, jwtSecret, logger, avatarStorage)
 	mainMux.Handle("/api/v1/buyers/", http.StripPrefix("/api/v1/buyers", buyersMux))
@@ -112,9 +109,6 @@ func main() {
 
 	pickupPointsMux := pickup_points.NewServeMux(pickupPointRepo, logger)
 	mainMux.Handle("/api/v1/pickup_points/", http.StripPrefix("/api/v1/pickup_points", pickupPointsMux))
-
-	sellersMux := sellers.NewServeMux(sellerRepo, logger)
-	mainMux.Handle("/api/v1/sellers/", http.StripPrefix("/api/v1/sellers", sellersMux))
 
 	handler := common.EndpointLogMiddleware(logger)(common.CORSMiddleware(mainMux))
 
