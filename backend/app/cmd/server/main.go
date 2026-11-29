@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
@@ -10,20 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	authRepoPostgres "vibe_market/backend/app/internal/auth/repository/postgres"
-	"vibe_market/backend/app/internal/buyers"
-	buyerRepoStorage "vibe_market/backend/app/internal/buyers/repository/minio"
-	buyerRepoPostgres "vibe_market/backend/app/internal/buyers/repository/postgres"
 	"vibe_market/backend/app/internal/common"
-	"vibe_market/backend/app/internal/onlineconf_client"
-	"vibe_market/backend/app/internal/orders"
-	orderRepoPostgres "vibe_market/backend/app/internal/orders/repository/postgres"
-	"vibe_market/backend/app/internal/pickup_points"
-	pickupPointRepoPostgres "vibe_market/backend/app/internal/pickup_points/repository/postgres"
 
 	"github.com/joho/godotenv"
-	minioClient "github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 
 	"go.uber.org/zap"
 )
@@ -43,28 +31,6 @@ func main() {
 
 	logger.Info(".env загружен")
 	logger.Info("logger создан")
-
-	postgresClient := common.NewPostgresClient()
-	logger.Info("Postgres активен")
-
-	userRepo := authRepoPostgres.NewUserRepo(postgresClient)
-	buyerRepo := buyerRepoPostgres.NewBuyerRepo(postgresClient)
-	basketRepo := buyerRepoPostgres.NewBasketRepo(postgresClient)
-	orderRepo := orderRepoPostgres.NewOrderRepo(postgresClient)
-	pickupPointRepo := pickupPointRepoPostgres.NewPickupPointRepo(postgresClient)
-	minio, err := minioClient.New(fmt.Sprintf("%s:%s", os.Getenv("STORAGE_HOST"), os.Getenv("STORAGE_PORT")), &minioClient.Options{
-		Creds:  credentials.NewStaticV4(os.Getenv("STORAGE_USER"), os.Getenv("STORAGE_PASSWORD"), ""),
-		Secure: false,
-	})
-	if err != nil {
-		logger.Fatal("Не удалось создать S3-клиент", zap.Error(err))
-	}
-	avatarStorage := buyerRepoStorage.NewBuyerAvatarRepo(minio, os.Getenv("STORAGE_BUCKET"))
-
-	jwtSecret := []byte(os.Getenv("JWT_SECRET"))
-
-	ocClient := onlineconf_client.NewClient(os.Getenv("ONLINECONF_URL"), logger)
-	ocClient.Start(context.Background())
 
 	mainMux := http.NewServeMux()
 
@@ -101,14 +67,18 @@ func main() {
 	mainMux.Handle("/api/v1/categories/", catalogProxy)
 	mainMux.Handle("/api/v1/sellers/", catalogProxy)
 
-	buyersMux := buyers.NewServeMux(buyerRepo, basketRepo, userRepo, jwtSecret, logger, avatarStorage)
-	mainMux.Handle("/api/v1/buyers/", http.StripPrefix("/api/v1/buyers", buyersMux))
-
-	ordersMux := orders.NewServeMux(orderRepo, jwtSecret, ocClient, logger)
-	mainMux.Handle("/api/v1/orders/", http.StripPrefix("/api/v1/orders", ordersMux))
-
-	pickupPointsMux := pickup_points.NewServeMux(pickupPointRepo, logger)
-	mainMux.Handle("/api/v1/pickup_points/", http.StripPrefix("/api/v1/pickup_points", pickupPointsMux))
+	orderURL := os.Getenv("ORDER_URL")
+	if orderURL == "" {
+		orderURL = "http://localhost:8084"
+	}
+	orderTarget, err := url.Parse(orderURL)
+	if err != nil || (orderTarget.Scheme != "http" && orderTarget.Scheme != "https") || orderTarget.Host == "" {
+		logger.Fatal("Неправильный адрес order-сервиса", zap.String("url", orderURL))
+	}
+	orderProxy := httputil.NewSingleHostReverseProxy(orderTarget)
+	mainMux.Handle("/api/v1/buyers/", orderProxy)
+	mainMux.Handle("/api/v1/orders/", orderProxy)
+	mainMux.Handle("/api/v1/pickup_points/", orderProxy)
 
 	handler := common.EndpointLogMiddleware(logger)(common.CORSMiddleware(mainMux))
 

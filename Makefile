@@ -3,20 +3,23 @@ CMD_DIR         ?= $(APP_DIR)/app/cmd/server
 ONLINECONF_CMD  ?= ./backend/services/onlineconf-service/cmd
 AUTH_CMD        ?= ./backend/services/auth-service/cmd
 CATALOG_CMD     ?= ./backend/services/catalog-service/cmd
+ORDER_CMD       ?= ./backend/services/order-service/cmd
 BIN_DIR         ?= $(APP_DIR)/bin
 BIN_NAME        ?= server
 ONLINECONF_BIN  ?= onlineconf
 AUTH_BIN        ?= auth
 CATALOG_BIN     ?= catalog
+ORDER_BIN       ?= order
 BIN_PATH        ?= $(BIN_DIR)/$(BIN_NAME)
 ONLINECONF_PATH ?= $(BIN_DIR)/$(ONLINECONF_BIN)
 AUTH_PATH       ?= $(BIN_DIR)/$(AUTH_BIN)
 CATALOG_PATH    ?= $(BIN_DIR)/$(CATALOG_BIN)
+ORDER_PATH      ?= $(BIN_DIR)/$(ORDER_BIN)
 
 GO              ?= go
 
 .PHONY: all
-all: build build-onlineconf build-auth build-catalog
+all: build build-onlineconf build-auth build-catalog build-order
 
 ## build: Компиляция основного бинарного файла server
 .PHONY: build
@@ -61,6 +64,17 @@ build-catalog:
 .PHONY: run-catalog
 run-catalog: build-catalog
 	$(CATALOG_PATH)
+
+## build-order: Компиляция бинарного файла сервиса order
+.PHONY: build-order
+build-order:
+	@mkdir -p $(BIN_DIR)
+	$(GO) build -o $(ORDER_PATH) $(ORDER_CMD)
+
+## run-order: Сборка и запуск сервиса order
+.PHONY: run-order
+run-order: build-order
+	$(ORDER_PATH)
 
 ## clean: Удаление собранных бинарников
 .PHONY: clean

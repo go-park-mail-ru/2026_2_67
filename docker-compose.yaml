@@ -18,6 +18,7 @@ services:
       ONLINECONF_URL: http://onlineconf:${ONLINECONF_PORT:-8025}
       AUTH_URL: http://auth:${AUTH_PORT:-8082}
       CATALOG_URL: http://catalog:${CATALOG_PORT:-8083}
+      ORDER_URL: http://order:${ORDER_PORT:-8084}
     depends_on:
       db:
         condition: service_healthy
@@ -30,6 +31,8 @@ services:
       auth:
         condition: service_started
       catalog:
+        condition: service_started
+      order:
         condition: service_started
     networks:
       - vibe_net
@@ -76,6 +79,34 @@ services:
       CATALOG_PORT: ${CATALOG_PORT:-8083}
     depends_on:
       db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      onlineconf:
+        condition: service_started
+    networks:
+      - vibe_net
+
+  order:
+    image: vibe_market_order
+    build:
+      context: .
+      dockerfile: Dockerfile.order
+      args:
+        ORDER_PORT: ${ORDER_PORT:-8084}
+    container_name: vibe_market_order
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      STORAGE_HOST: storage
+      ONLINECONF_URL: http://onlineconf:${ONLINECONF_PORT:-8025}
+      ORDER_PORT: ${ORDER_PORT:-8084}
+    depends_on:
+      db:
+        condition: service_healthy
+      storage:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
