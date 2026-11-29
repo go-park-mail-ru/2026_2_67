@@ -4,12 +4,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 
-	"vibe_market/backend/app/internal/auth"
 	authRepoPostgres "vibe_market/backend/app/internal/auth/repository/postgres"
-	authRepoRedis "vibe_market/backend/app/internal/auth/repository/redis"
 	"vibe_market/backend/app/internal/buyers"
 	buyerRepoStorage "vibe_market/backend/app/internal/buyers/repository/minio"
 	buyerRepoPostgres "vibe_market/backend/app/internal/buyers/repository/postgres"
@@ -49,14 +50,10 @@ func main() {
 	logger.Info(".env загружен")
 	logger.Info("logger создан")
 
-	redisClient := common.NewRedisClient()
-	logger.Info("Redis активен")
-
 	postgresClient := common.NewPostgresClient()
 	logger.Info("Postgres активен")
 
 	userRepo := authRepoPostgres.NewUserRepo(postgresClient)
-	tokenRepo := authRepoRedis.NewRefreshTokenRepo(redisClient)
 	buyerRepo := buyerRepoPostgres.NewBuyerRepo(postgresClient)
 	basketRepo := buyerRepoPostgres.NewBasketRepo(postgresClient)
 	orderRepo := orderRepoPostgres.NewOrderRepo(postgresClient)
@@ -81,8 +78,25 @@ func main() {
 
 	mainMux := http.NewServeMux()
 
-	authMux := auth.NewServeMux(userRepo, tokenRepo, buyerRepo, logger)
-	mainMux.Handle("/api/v1/auth/", http.StripPrefix("/api/v1/auth", authMux))
+	authURL := os.Getenv("AUTH_URL")
+	if authURL == "" {
+		authURL = "http://localhost:8082"
+	}
+	authTarget, err := url.Parse(authURL)
+	if err != nil || (authTarget.Scheme != "http" && authTarget.Scheme != "https") || authTarget.Host == "" {
+		logger.Fatal("Неправильный адрес auth-сервиса", zap.String("url", authURL))
+	}
+	authProxy := httputil.NewSingleHostReverseProxy(authTarget)
+	authProxy.ModifyResponse = func(response *http.Response) error {
+		for key := range response.Header {
+			if strings.HasPrefix(http.CanonicalHeaderKey(key), "Access-Control-") {
+				response.Header.Del(key)
+			}
+		}
+		response.Header.Del("Vary")
+		return nil
+	}
+	mainMux.Handle("/api/v1/auth/", authProxy)
 
 	productsMux := products.NewServeMux(productRepo, productReviewRepo, orderRepo, ocClient, logger, jwtSecret)
 	mainMux.Handle("/api/v1/products/", http.StripPrefix("/api/v1/products", productsMux))

@@ -1,16 +1,19 @@
 APP_DIR         ?= ./backend
-CMD_DIR         ?= $(APP_DIR)/cmd/server
-ONLINECONF_CMD  ?= $(APP_DIR)/cmd/onlineconf
+CMD_DIR         ?= $(APP_DIR)/app/cmd/server
+ONLINECONF_CMD  ?= ./backend/services/onlineconf-service/cmd
+AUTH_CMD        ?= ./backend/services/auth-service/cmd
 BIN_DIR         ?= $(APP_DIR)/bin
 BIN_NAME        ?= server
 ONLINECONF_BIN  ?= onlineconf
+AUTH_BIN        ?= auth
 BIN_PATH        ?= $(BIN_DIR)/$(BIN_NAME)
 ONLINECONF_PATH ?= $(BIN_DIR)/$(ONLINECONF_BIN)
+AUTH_PATH       ?= $(BIN_DIR)/$(AUTH_BIN)
 
 GO              ?= go
 
 .PHONY: all
-all: build build-onlineconf
+all: build build-onlineconf build-auth
 
 ## build: Компиляция основного бинарного файла server
 .PHONY: build
@@ -33,6 +36,17 @@ run: build
 .PHONY: run-onlineconf
 run-onlineconf: build-onlineconf
 	$(ONLINECONF_PATH)
+
+## build-auth: Компиляция бинарного файла сервиса auth
+.PHONY: build-auth
+build-auth:
+	@mkdir -p $(BIN_DIR)
+	$(GO) build -o $(AUTH_PATH) $(AUTH_CMD)
+
+## run-auth: Сборка и запуск сервиса auth
+.PHONY: run-auth
+run-auth: build-auth
+	$(AUTH_PATH)
 
 ## clean: Удаление собранных бинарников
 .PHONY: clean
