@@ -114,14 +114,13 @@ func (repo *UserRepoPostgres) UpdateEmailByUserIDTx(ctx context.Context, email s
 	if !ok {
 		return fmt.Errorf("'%s': %s", domain.ContextTxKey, domain.ErrContextKey.Error())
 	}
-	row := tx.QueryRow(`UPDATE "user" SET email = $1 WHERE id = $2`, email, userID)
-
-	if row.Err() != nil {
+	_, err := tx.Exec(`UPDATE "user" SET email = $1 WHERE id = $2`, email, userID)
+	if err != nil {
 		var pgErr *pgconn.PgError
-		if errors.As(row.Err(), &pgErr) && pgErr.Code == "23505" {
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 			return domain.ErrEmailAlreadyExists
 		}
-		return row.Err()
+		return err
 	}
 	return nil
 }

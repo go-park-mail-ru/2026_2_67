@@ -27,7 +27,10 @@ func ParseAccessTokenPayload(r *http.Request, secretKey []byte) (*domain.AccessT
 		return nil, errors.New("неправильный формат 'Authorization'")
 	}
 
-	tokenString := headerParts[1]
+	return ParseAccessToken(headerParts[1], secretKey)
+}
+
+func ParseAccessToken(tokenString string, secretKey []byte) (*domain.AccessTokenPayload, error) {
 	accessTokenPayload := &domain.AccessTokenPayload{}
 
 	token, err := jwt.ParseWithClaims(tokenString, accessTokenPayload, func(token *jwt.Token) (any, error) {

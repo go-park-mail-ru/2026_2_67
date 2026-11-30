@@ -53,6 +53,7 @@ func main() {
 		return nil
 	}
 	mainMux.Handle("/api/v1/auth/", authProxy)
+	mainMux.Handle("/api/v1/buyers/{id}/profile", authProxy)
 
 	catalogURL := os.Getenv("CATALOG_URL")
 	if catalogURL == "" {

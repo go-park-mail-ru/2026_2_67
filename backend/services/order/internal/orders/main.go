@@ -11,13 +11,13 @@ import (
 	"go.uber.org/zap"
 )
 
-func NewServeMux(orderRepo domain.OrderRepo, jwtSecret []byte, onlineConf delivery.OnlineConfClient, logger *zap.Logger) *http.ServeMux {
+func NewServeMux(orderRepo domain.OrderRepo, authClient *middleware.Client, onlineConf delivery.OnlineConfClient, logger *zap.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	orderUsecase := usecase.NewOrderUsecase(orderRepo)
 	ordersHandler := delivery.NewOrdersHandler(orderRepo, orderUsecase, onlineConf, logger)
-	listOrders := middleware.DefaultAuthMiddleware(jwtSecret)(http.HandlerFunc(ordersHandler.Orders))
-	createOrder := middleware.DefaultAuthMiddleware(jwtSecret)(http.HandlerFunc(ordersHandler.CreateOrder))
+	listOrders := authClient.Middleware(http.HandlerFunc(ordersHandler.Orders))
+	createOrder := authClient.Middleware(http.HandlerFunc(ordersHandler.CreateOrder))
 	handler := common.MultimethodEndpointMiddleware(map[string]http.Handler{
 		http.MethodGet:  listOrders,
 		http.MethodPost: createOrder,

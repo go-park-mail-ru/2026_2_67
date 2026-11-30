@@ -2,63 +2,45 @@ package middleware
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 	"strings"
-	"vibe_market/backend/services/order/internal/auth/domain"
+	"time"
 
-	"github.com/golang-jwt/jwt/v5"
+	authContract "vibe_market/backend/contracts/auth"
+	"vibe_market/backend/services/order/internal/auth/domain"
 )
 
 type contextKey string
 
-// AccessTokenPayloadKey используется для безопасного хранения данных в r.Context()
 const AccessTokenPayloadKey contextKey = "UserAccessToken"
 
-func ParseAccessTokenPayload(r *http.Request, secretKey []byte) (*domain.AccessTokenPayload, error) {
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		return nil, errors.New("HTTP-заголовок 'Authorization' отсутствует")
-	}
-
-	headerParts := strings.Split(authHeader, " ")
-	if len(headerParts) != 2 || strings.ToLower(headerParts[0]) != "bearer" {
-		return nil, errors.New("неправильный формат 'Authorization'")
-	}
-
-	tokenString := headerParts[1]
-	accessTokenPayload := &domain.AccessTokenPayload{}
-
-	token, err := jwt.ParseWithClaims(tokenString, accessTokenPayload, func(token *jwt.Token) (any, error) {
-		// Проверяем алгоритм подписи
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("неверный метод подписи: %v", token.Header["alg"])
-		}
-		return secretKey, nil
-	})
-
-	if err != nil {
-		return nil, err
-	}
-	if !token.Valid {
-		return nil, errors.New("accessToken невалиден")
-	}
-
-	return accessTokenPayload, nil
+type Client struct {
+	grpcClient authContract.AuthServiceClient
 }
 
-func DefaultAuthMiddleware(secretKey []byte) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			accessTokenPayload, err := ParseAccessTokenPayload(r, secretKey)
-			if err != nil {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			ctx := context.WithValue(r.Context(), AccessTokenPayloadKey, accessTokenPayload)
+func NewClient(grpcClient authContract.AuthServiceClient) *Client {
+	return &Client{grpcClient: grpcClient}
+}
 
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
-	}
+func (c *Client) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		parts := strings.Fields(r.Header.Get("Authorization"))
+		if len(parts) != 2 || !strings.EqualFold(parts[0], "bearer") {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		result, err := c.grpcClient.VerifyAccessToken(ctx, &authContract.VerifyAccessTokenRequest{AccessToken: parts[1]})
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if !result.Authorized {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		requestCtx := context.WithValue(r.Context(), AccessTokenPayloadKey, &domain.AccessTokenPayload{User: domain.User{UserID: result.UserID}})
+		next.ServeHTTP(w, r.WithContext(requestCtx))
+	})
 }

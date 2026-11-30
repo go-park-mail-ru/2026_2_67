@@ -19,13 +19,12 @@ type ProductsHandler struct {
 	productReviewUsecase usecase.ProductReviewUsecase
 	onlineConf           FlagEvaluator
 	baseLogger           *zap.Logger
-	jwtSecret            []byte
 }
 
 func NewProductsHandler(productRepo domain.ProductRepo, productUsecase usecase.ProductUsecase,
-	productReviewUsecase usecase.ProductReviewUsecase, logger *zap.Logger, jwtSecret []byte) *ProductsHandler {
+	productReviewUsecase usecase.ProductReviewUsecase, logger *zap.Logger) *ProductsHandler {
 	return &ProductsHandler{productRepo: productRepo, productUsecase: productUsecase,
-		productReviewUsecase: productReviewUsecase, baseLogger: logger, jwtSecret: jwtSecret}
+		productReviewUsecase: productReviewUsecase, baseLogger: logger}
 }
 
 func (h *ProductsHandler) SetOnlineConf(onlineConf FlagEvaluator) {

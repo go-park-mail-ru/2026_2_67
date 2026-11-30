@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
+	authContract "vibe_market/backend/contracts/auth"
 	"vibe_market/backend/contracts/order"
-	"vibe_market/backend/services/order/internal/auth/repository/postgres"
+	"vibe_market/backend/services/order/internal/auth/middleware"
 	"vibe_market/backend/services/order/internal/buyers"
-	buyerStorage "vibe_market/backend/services/order/internal/buyers/repository/minio"
 	buyerRepo "vibe_market/backend/services/order/internal/buyers/repository/postgres"
 	"vibe_market/backend/services/order/internal/common"
 	"vibe_market/backend/services/order/internal/grpcserver"
@@ -26,10 +26,9 @@ import (
 	pickupRepo "vibe_market/backend/services/order/internal/pickup_points/repository/postgres"
 
 	"github.com/joho/godotenv"
-	minioClient "github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 const defaultOrderPort = 8084
@@ -49,13 +48,12 @@ func main() {
 	}
 	defer logger.Sync()
 	if err := godotenv.Load(); err != nil {
-		logger.Info(".env не загружен, используются переменные окружения", zap.Error(err))
+		logger.Fatal("не удалось загрузить .env", zap.Error(err))
 	}
+	logger.Info(".env загружен")
 
 	db := common.NewPostgresClient()
 	defer db.Close()
-	userRepo := postgres.NewUserRepo(db)
-	buyerRepository := buyerRepo.NewBuyerRepo(db)
 	basketRepository := buyerRepo.NewBasketRepo(db)
 	ordersRepository := orderRepo.NewOrderRepo(db)
 	grpcPort := os.Getenv("ORDER_GRPC_PORT")
@@ -76,23 +74,24 @@ func main() {
 	defer grpcServer.Stop()
 	pickupRepository := pickupRepo.NewPickupPointRepo(db)
 
-	storage, err := minioClient.New(fmt.Sprintf("%s:%s", os.Getenv("STORAGE_HOST"), os.Getenv("STORAGE_PORT")), &minioClient.Options{
-		Creds: credentials.NewStaticV4(os.Getenv("STORAGE_USER"), os.Getenv("STORAGE_PASSWORD"), ""), Secure: false,
-	})
-	if err != nil {
-		logger.Fatal("Не удалось создать S3-клиент", zap.Error(err))
-	}
-	avatarRepo := buyerStorage.NewBuyerAvatarRepo(storage, os.Getenv("STORAGE_BUCKET"))
-
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	onlineConf := onlineconf_client.NewClient(os.Getenv("ONLINECONF_URL"), logger)
 	onlineConf.Start(ctx)
-	secret := []byte(os.Getenv("JWT_SECRET"))
+	authGRPCURL := os.Getenv("AUTH_GRPC_URL")
+	if authGRPCURL == "" {
+		authGRPCURL = "localhost:9082"
+	}
+	authConn, err := grpc.NewClient(authGRPCURL, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		logger.Fatal("Не удалось подключиться к Auth gRPC", zap.Error(err))
+	}
+	defer authConn.Close()
+	authClient := middleware.NewClient(authContract.NewAuthServiceClient(authConn))
 
 	mux := http.NewServeMux()
-	mux.Handle("/api/v1/buyers/", http.StripPrefix("/api/v1/buyers", buyers.NewServeMux(buyerRepository, basketRepository, userRepo, secret, logger, avatarRepo)))
-	mux.Handle("/api/v1/orders/", http.StripPrefix("/api/v1/orders", orders.NewServeMux(ordersRepository, secret, onlineConf, logger)))
+	mux.Handle("/api/v1/buyers/", http.StripPrefix("/api/v1/buyers", buyers.NewServeMux(basketRepository, authClient, logger)))
+	mux.Handle("/api/v1/orders/", http.StripPrefix("/api/v1/orders", orders.NewServeMux(ordersRepository, authClient, onlineConf, logger)))
 	mux.Handle("/api/v1/pickup_points/", http.StripPrefix("/api/v1/pickup_points", pickup_points.NewServeMux(pickupRepository, logger)))
 
 	srv := &http.Server{Addr: fmt.Sprintf(":%d", resolvePort()), Handler: common.EndpointLogMiddleware(logger)(common.CORSMiddleware(mux))}

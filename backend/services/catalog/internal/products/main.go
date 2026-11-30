@@ -2,7 +2,7 @@ package products
 
 import (
 	"net/http"
-	"vibe_market/backend/services/catalog/internal/authmiddleware"
+	authmiddleware "vibe_market/backend/services/catalog/internal/authmiddleware"
 	"vibe_market/backend/services/catalog/internal/common"
 	"vibe_market/backend/services/catalog/internal/ordersclient"
 	"vibe_market/backend/services/catalog/internal/products/delivery"
@@ -12,13 +12,13 @@ import (
 	"go.uber.org/zap"
 )
 
-func NewServeMux(productRepo domain.ProductRepo, productReviewRepo domain.ProductReviewRepo, orderRepo ordersclient.Repo, onlineConf delivery.FlagEvaluator, logger *zap.Logger, jwtSecret []byte) *http.ServeMux {
+func NewServeMux(productRepo domain.ProductRepo, productReviewRepo domain.ProductReviewRepo, orderRepo ordersclient.Repo, onlineConf delivery.FlagEvaluator, logger *zap.Logger, authClient *authmiddleware.Client) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	productUsecase := usecase.NewProductUsecase(productRepo)
 	productReviewUsecase := usecase.NewProductReviewUsecase(productReviewRepo, orderRepo)
 
-	productsHandler := delivery.NewProductsHandler(productRepo, productUsecase, productReviewUsecase, logger, jwtSecret)
+	productsHandler := delivery.NewProductsHandler(productRepo, productUsecase, productReviewUsecase, logger)
 	productsHandler.SetOnlineConf(onlineConf)
 	mux.Handle("/search", common.RequireHTTPMethodMiddleware(http.MethodGet)(
 		http.HandlerFunc(productsHandler.Search)))
@@ -26,14 +26,14 @@ func NewServeMux(productRepo domain.ProductRepo, productReviewRepo domain.Produc
 		http.HandlerFunc(productsHandler.Products)))
 
 	mux.Handle("/{id}", common.RequireHTTPMethodMiddleware(http.MethodGet)(
-		http.HandlerFunc(productsHandler.Product),
+		authClient.OptionalMiddleware(http.HandlerFunc(productsHandler.Product)),
 	))
 	mux.Handle("/{id}/reviews", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			productsHandler.GetProductReviews(w, r)
 		case http.MethodPost:
-			middleware.DefaultAuthMiddleware(jwtSecret)(http.HandlerFunc(productsHandler.PostProductReview)).ServeHTTP(w, r)
+			authClient.Middleware(http.HandlerFunc(productsHandler.PostProductReview)).ServeHTTP(w, r)
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		}
@@ -43,7 +43,7 @@ func NewServeMux(productRepo domain.ProductRepo, productReviewRepo domain.Produc
 		case http.MethodGet:
 			productsHandler.GetProductReview(w, r)
 		case http.MethodPatch:
-			middleware.DefaultAuthMiddleware(jwtSecret)(http.HandlerFunc(productsHandler.PatchProductReview)).ServeHTTP(w, r)
+			authClient.Middleware(http.HandlerFunc(productsHandler.PatchProductReview)).ServeHTTP(w, r)
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		}

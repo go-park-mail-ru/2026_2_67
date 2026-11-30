@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package vibe.market.auth.v1;
+
+option go_package = "vibe_market/backend/contracts/auth";
+
+service AuthService {
+  rpc VerifyAccessToken(VerifyAccessTokenRequest) returns (VerifyAccessTokenResponse);
+}
+
+message VerifyAccessTokenRequest { string access_token = 1; }
+message VerifyAccessTokenResponse {
+  bool authorized = 1;
+  int64 user_id = 2;
+}

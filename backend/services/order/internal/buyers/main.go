@@ -2,7 +2,6 @@ package buyers
 
 import (
 	"net/http"
-	authDomain "vibe_market/backend/services/order/internal/auth/domain"
 	"vibe_market/backend/services/order/internal/auth/middleware"
 	"vibe_market/backend/services/order/internal/buyers/delivery"
 	"vibe_market/backend/services/order/internal/buyers/domain"
@@ -13,38 +12,28 @@ import (
 )
 
 func NewServeMux(
-	buyerRepo domain.BuyerRepo,
 	basketRepo domain.BasketRepo,
-	userRepo authDomain.UserRepo,
-	jwtSecret []byte,
+	authClient *middleware.Client,
 	baseLogger *zap.Logger,
-	avatarStorage domain.BuyerAvatarRepo,
 ) *http.ServeMux {
 	mux := http.NewServeMux()
-	buyersUsecase := usecase.NewBuyerUsecase(buyerRepo, avatarStorage, userRepo)
 	basketUsecase := usecase.NewBasketUsecase(basketRepo)
-	buyersHandler := delivery.NewBuyersHandler(baseLogger, avatarStorage, buyersUsecase, basketUsecase)
-
-	mux.Handle("/{id}/profile", common.MultimethodEndpointMiddleware(
-		map[string]http.Handler{
-			http.MethodGet:   http.HandlerFunc(buyersHandler.Buyer),
-			http.MethodPatch: middleware.DefaultAuthMiddleware(jwtSecret)(http.HandlerFunc(buyersHandler.PatchBuyer)),
-		}))
+	buyersHandler := delivery.NewBuyersHandler(baseLogger, basketUsecase)
 
 	mux.Handle("/{id}/basket",
-		common.RequireHTTPMethodMiddleware(http.MethodGet)(middleware.DefaultAuthMiddleware(jwtSecret)(http.HandlerFunc(buyersHandler.Basket))))
+		common.RequireHTTPMethodMiddleware(http.MethodGet)(authClient.Middleware(http.HandlerFunc(buyersHandler.Basket))))
 
 	mux.Handle("/{id}/basket/is_valid",
-		common.RequireHTTPMethodMiddleware(http.MethodGet)(middleware.DefaultAuthMiddleware(jwtSecret)(http.HandlerFunc(buyersHandler.BasketIsValid))))
+		common.RequireHTTPMethodMiddleware(http.MethodGet)(authClient.Middleware(http.HandlerFunc(buyersHandler.BasketIsValid))))
 
 	mux.Handle("/{id}/basket/products",
-		common.RequireHTTPMethodMiddleware(http.MethodPost)(middleware.DefaultAuthMiddleware(jwtSecret)(http.HandlerFunc(buyersHandler.PostBasketProduct))))
+		common.RequireHTTPMethodMiddleware(http.MethodPost)(authClient.Middleware(http.HandlerFunc(buyersHandler.PostBasketProduct))))
 
 	mux.Handle("/{buyer_id}/basket/products/{product_id}",
-		common.RequireHTTPMethodMiddleware(http.MethodPatch)(middleware.DefaultAuthMiddleware(jwtSecret)(http.HandlerFunc(buyersHandler.PatchBasketProduct))))
+		common.RequireHTTPMethodMiddleware(http.MethodPatch)(authClient.Middleware(http.HandlerFunc(buyersHandler.PatchBasketProduct))))
 
 	mux.Handle("/{id}/basket/preview",
-		common.RequireHTTPMethodMiddleware(http.MethodPost)(middleware.DefaultAuthMiddleware(jwtSecret)(http.HandlerFunc(buyersHandler.PreviewBasket))))
+		common.RequireHTTPMethodMiddleware(http.MethodPost)(authClient.Middleware(http.HandlerFunc(buyersHandler.PreviewBasket))))
 
 	return mux
 }

@@ -46,9 +46,11 @@ services:
       REDIS_HOST: redis
       AUTH_PORT: ${AUTH_PORT:-8082}
       AUTH_GRPC_PORT: ${AUTH_GRPC_PORT:-9082}
+      STORAGE_HOST: storage
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_healthy}
+      storage: {condition: service_healthy}
       migrate-auth: {condition: service_completed_successfully}
     networks: [vibe_net]
 
@@ -70,10 +72,12 @@ services:
       CATALOG_PORT: ${CATALOG_PORT:-8083}
       CATALOG_GRPC_PORT: ${CATALOG_GRPC_PORT:-9083}
       ORDER_GRPC_URL: order:${ORDER_GRPC_PORT:-9084}
+      AUTH_GRPC_URL: auth:${AUTH_GRPC_PORT:-9082}
     depends_on:
       db: {condition: service_healthy}
       migrate-catalog: {condition: service_completed_successfully}
       onlineconf: {condition: service_started}
+      auth: {condition: service_started}
     networks: [vibe_net]
 
   order:

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"vibe_market/backend/services/catalog/internal/authmiddleware"
+	authmiddleware "vibe_market/backend/services/catalog/internal/authmiddleware"
 	"vibe_market/backend/services/catalog/internal/products/domain"
 
 	"go.uber.org/zap"
@@ -44,10 +44,9 @@ func (h *ProductsHandler) Product(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	accessToken, err := middleware.ParseAccessTokenPayload(r, h.jwtSecret)
 	canReview := false
 	var buyerID *int64 = nil
-	if err == nil && accessToken != nil {
+	if accessToken, ok := r.Context().Value(authmiddleware.AccessTokenPayloadKey).(*authmiddleware.AccessTokenPayload); ok && accessToken != nil {
 		canReview = true
 		buyerID = &accessToken.UserID
 	}

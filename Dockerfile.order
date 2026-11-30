@@ -9,6 +9,7 @@ RUN go build -o ./backend/bin/order ./backend/services/order/cmd
 FROM alpine:latest
 WORKDIR /root/
 COPY --from=builder /app/backend/bin/order ./order
+COPY .env .env
 ARG ORDER_PORT=8084
 EXPOSE ${ORDER_PORT}
 CMD ["./order"]

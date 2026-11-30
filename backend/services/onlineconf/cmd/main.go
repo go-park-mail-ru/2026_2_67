@@ -44,8 +44,9 @@ func main() {
 	defer logger.Sync()
 
 	if err := godotenv.Load(); err != nil {
-		logger.Info(".env не загружен, используются переменные окружения", zap.Error(err))
+		logger.Fatal("не удалось загрузить .env", zap.Error(err))
 	}
+	logger.Info(".env загружен")
 
 	postgresClient := common.NewPostgresClient()
 	defer postgresClient.Close()

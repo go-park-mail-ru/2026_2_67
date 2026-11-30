@@ -16,11 +16,9 @@ func NewBuyerAvatarRepo(client *minioClient.Client, bucket string) *BuyerAvatarR
 	return &BuyerAvatarRepoMinio{client: client, bucket: bucket}
 }
 
-func (repo *BuyerAvatarRepoMinio) Put(ctx context.Context, objectName string, body io.Reader, size int64, contentType string) error {
-	_, err := repo.client.PutObject(ctx, repo.bucket, objectName, body, size, minioClient.PutObjectOptions{ContentType: contentType})
+func (r *BuyerAvatarRepoMinio) Put(ctx context.Context, objectName string, body io.Reader, size int64, contentType string) error {
+	_, err := r.client.PutObject(ctx, r.bucket, objectName, body, size, minioClient.PutObjectOptions{ContentType: contentType})
 	return err
 }
 
-func (repo *BuyerAvatarRepoMinio) Bucket() string {
-	return repo.bucket
-}
+func (r *BuyerAvatarRepoMinio) Bucket() string { return r.bucket }

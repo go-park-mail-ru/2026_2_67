@@ -12,12 +12,11 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
-	authDomain "vibe_market/backend/services/order/internal/auth/domain"
-	"vibe_market/backend/services/order/internal/auth/middleware"
-	"vibe_market/backend/services/order/internal/buyers/domain"
-	"vibe_market/backend/services/order/internal/buyers/usecase"
 
-	"go.uber.org/zap"
+	authDomain "vibe_market/backend/services/auth/internal/auth/domain"
+	"vibe_market/backend/services/auth/internal/auth/middleware"
+	"vibe_market/backend/services/auth/internal/buyers/domain"
+	"vibe_market/backend/services/auth/internal/buyers/usecase"
 )
 
 type buyerResponse struct {
@@ -35,14 +34,11 @@ func (h *BuyersHandler) Buyer(w http.ResponseWriter, r *http.Request) {
 	logger := h.logger(r.Context())
 	userID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		logger.Warn(err.Error())
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-
 	out, err := h.usecase.Buyer(userID)
 	if errors.Is(err, authDomain.ErrUserIDNotFound) {
-		logger.Warn(err.Error())
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -51,22 +47,9 @@ func (h *BuyersHandler) Buyer(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-
-	encoder := json.NewEncoder(w)
 	w.Header().Set("Content-Type", "application/json")
-	err = encoder.Encode(buyerResponse{
-		Name:        out.Name,
-		Surname:     out.Surname,
-		Patronymic:  out.Patronymic,
-		Telephone:   out.Telephone,
-		Email:       out.Email,
-		BirthDate:   out.BirthDate,
-		Description: out.Description,
-		AvatarURL:   out.AvatarURL,
-	})
-	if err != nil {
-		logger.Error(err.Error())
-	}
+	_ = json.NewEncoder(w).Encode(buyerResponse{Name: out.Name, Surname: out.Surname, Patronymic: out.Patronymic,
+		Telephone: out.Telephone, Email: out.Email, BirthDate: out.BirthDate, Description: out.Description, AvatarURL: out.AvatarURL})
 }
 
 const maxAvatarSize = 16 << 20
@@ -88,12 +71,11 @@ func generatePictureName() string {
 	if _, err := rand.Read(b); err != nil {
 		return ""
 	}
-
 	return hex.EncodeToString(b)
 }
 
-func getAvatarURL(avatarRepo domain.BuyerAvatarRepo, userID int64, fileName string) string {
-	return fmt.Sprintf("/%s/buyers/%d/avatars/%s", avatarRepo.Bucket(), userID, fileName)
+func getAvatarURL(repo domain.BuyerAvatarRepo, userID int64, fileName string) string {
+	return fmt.Sprintf("/%s/buyers/%d/avatars/%s", repo.Bucket(), userID, fileName)
 }
 
 func writePatchError(w http.ResponseWriter, encoder *json.Encoder, out errorPatchBuyerResponse) {
@@ -103,39 +85,24 @@ func writePatchError(w http.ResponseWriter, encoder *json.Encoder, out errorPatc
 
 func (h *BuyersHandler) PatchBuyer(w http.ResponseWriter, r *http.Request) {
 	logger := h.logger(r.Context())
-
 	userID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		logger.Warn(err.Error())
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-
 	accessToken, _ := r.Context().Value(middleware.AccessTokenPayloadKey).(*authDomain.AccessTokenPayload)
 	if accessToken == nil || accessToken.UserID != userID {
-		logger.Warn("В URL id не совпадает с accessToken",
-			zap.Int64("PathID", userID))
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
-
 	encoder := json.NewEncoder(w)
-
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
-	mediaType, _, mediaTypeErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if mediaTypeErr != nil {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if mediaType == "multipart/form-data" {
-		err = r.ParseMultipartForm(maxAvatarSize)
-	} else {
-		logger.Warn("Неправильная форма")
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-	if err != nil {
-		logger.Warn(err.Error())
+	if err = r.ParseMultipartForm(maxAvatarSize); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
 			writePatchError(w, encoder, errorPatchBuyerResponse{AvatarErrMessage: fmt.Sprintf("Слишком большой файл. Допустимый размер: %d", maxAvatarSize)})
@@ -147,15 +114,12 @@ func (h *BuyersHandler) PatchBuyer(w http.ResponseWriter, r *http.Request) {
 	if r.MultipartForm != nil {
 		defer r.MultipartForm.RemoveAll()
 	}
-
-	// получение файла
 	file, header, err := r.FormFile("avatar")
 	if err != nil {
-		if !errors.Is(err, http.ErrMissingFile) && mediaType == "multipart/form-data" {
+		if !errors.Is(err, http.ErrMissingFile) {
 			writePatchError(w, encoder, errorPatchBuyerResponse{AvatarErrMessage: "Некорректная аватарка"})
 			return
 		}
-		header = nil
 	}
 	var avatarURL *string
 	if file != nil {
@@ -171,10 +135,8 @@ func (h *BuyersHandler) PatchBuyer(w http.ResponseWriter, r *http.Request) {
 		}
 		value := getAvatarURL(h.avatarRepo, userID, fileName)
 		avatarURL = &value
-		err = h.usecase.PatchBuyerAvatar(usecase.PatchBuyerAvatarInDTO{Ctx: r.Context(), SrcFileName: header.Filename,
-			File: file, AvatarURL: value, Size: header.Size})
+		err = h.usecase.PatchBuyerAvatar(usecase.PatchBuyerAvatarInDTO{Ctx: r.Context(), SrcFileName: header.Filename, File: file, AvatarURL: value, Size: header.Size})
 		if errors.Is(err, domain.ErrAvatarNameInvalid) || errors.Is(err, domain.ErrAvatarFormatInvalid) {
-			logger.Warn(err.Error())
 			writePatchError(w, encoder, errorPatchBuyerResponse{AvatarErrMessage: err.Error()})
 			return
 		}
@@ -184,14 +146,9 @@ func (h *BuyersHandler) PatchBuyer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
-	// установление новых параметров
-	out, err := h.usecase.PatchBuyer(usecase.PatchBuyerInDTO{
-		UserID: userID, Name: r.FormValue("name"), Surname: r.FormValue("surname"),
-		Patronymic: r.FormValue("patronymic"), Telephone: r.FormValue("telephone"),
-		Email: r.FormValue("email"), BirthDate: r.FormValue("birthDate"),
-		Description: r.FormValue("description"), AvatarURL: avatarURL,
-	})
+	out, err := h.usecase.PatchBuyer(usecase.PatchBuyerInDTO{UserID: userID, Name: r.FormValue("name"), Surname: r.FormValue("surname"),
+		Patronymic: r.FormValue("patronymic"), Telephone: r.FormValue("telephone"), Email: r.FormValue("email"),
+		BirthDate: r.FormValue("birthDate"), Description: r.FormValue("description"), AvatarURL: avatarURL})
 	if err != nil {
 		if errors.Is(err, authDomain.ErrUserIDNotFound) {
 			w.WriteHeader(http.StatusNotFound)
@@ -205,9 +162,6 @@ func (h *BuyersHandler) PatchBuyer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	if err := encoder.Encode(buyerResponse{Name: out.Name, Surname: out.Surname,
-		Patronymic: out.Patronymic, Telephone: out.Telephone, Email: out.Email, BirthDate: out.BirthDate,
-		Description: out.Description, AvatarURL: out.AvatarURL}); err != nil {
-		logger.Error(err.Error())
-	}
+	_ = encoder.Encode(buyerResponse{Name: out.Name, Surname: out.Surname, Patronymic: out.Patronymic, Telephone: out.Telephone,
+		Email: out.Email, BirthDate: out.BirthDate, Description: out.Description, AvatarURL: out.AvatarURL})
 }

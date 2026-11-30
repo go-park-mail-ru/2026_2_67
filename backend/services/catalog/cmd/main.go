@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	authContract "vibe_market/backend/contracts/auth"
+	authmiddleware "vibe_market/backend/services/catalog/internal/authmiddleware"
 	"vibe_market/backend/services/catalog/internal/categories"
 	categoryRepoPostgres "vibe_market/backend/services/catalog/internal/categories/repository/postgres"
 	"vibe_market/backend/services/catalog/internal/common"
@@ -23,6 +25,8 @@ import (
 
 	"github.com/joho/godotenv"
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 const defaultCatalogPort = 8083
@@ -42,8 +46,9 @@ func main() {
 	}
 	defer logger.Sync()
 	if err := godotenv.Load(); err != nil {
-		logger.Info(".env не загружен, используются переменные окружения", zap.Error(err))
+		logger.Fatal("не удалось загрузить .env", zap.Error(err))
 	}
+	logger.Info(".env загружен")
 
 	db := common.NewPostgresClient()
 	defer db.Close()
@@ -65,10 +70,19 @@ func main() {
 	defer orderRepo.Close()
 	categoryRepo := categoryRepoPostgres.NewCategoryRepo(db)
 	sellerRepo := sellerRepoPostgres.NewSellerRepo(db)
-	secret := []byte(os.Getenv("JWT_SECRET"))
+	authGRPCURL := os.Getenv("AUTH_GRPC_URL")
+	if authGRPCURL == "" {
+		authGRPCURL = "localhost:9082"
+	}
+	authConn, err := grpc.NewClient(authGRPCURL, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		logger.Fatal("Не удалось подключиться к Auth gRPC", zap.Error(err))
+	}
+	defer authConn.Close()
+	authClient := authmiddleware.NewClient(authContract.NewAuthServiceClient(authConn))
 
 	mux := http.NewServeMux()
-	mux.Handle("/api/v1/products/", http.StripPrefix("/api/v1/products", products.NewServeMux(productRepo, reviewRepo, orderRepo, onlineConf, logger, secret)))
+	mux.Handle("/api/v1/products/", http.StripPrefix("/api/v1/products", products.NewServeMux(productRepo, reviewRepo, orderRepo, onlineConf, logger, authClient)))
 	mux.Handle("/api/v1/categories/", http.StripPrefix("/api/v1/categories", categories.NewServeMux(categoryRepo, logger)))
 	mux.Handle("/api/v1/sellers/", http.StripPrefix("/api/v1/sellers", sellers.NewServeMux(sellerRepo, logger)))
 
