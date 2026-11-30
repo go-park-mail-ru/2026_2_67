@@ -9,6 +9,7 @@ import (
 
 type OrderRepository interface {
 	SelectByProductIDAndBuyerID(productID, buyerID int64) ([]domain.Order, error)
+	SelectProductSales(ctx context.Context) ([]orderContract.ProductSales, error)
 }
 
 type Server struct{ repository OrderRepository }
@@ -26,4 +27,12 @@ func (s *Server) CanBuyerReviewProduct(ctx context.Context, request *orderContra
 		}
 	}
 	return &orderContract.CanBuyerReviewProductResponse{}, nil
+}
+
+func (s *Server) GetProductSales(ctx context.Context, request *orderContract.GetProductSalesRequest) (*orderContract.GetProductSalesResponse, error) {
+	sales, err := s.repository.SelectProductSales(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &orderContract.GetProductSalesResponse{Sales: sales}, nil
 }

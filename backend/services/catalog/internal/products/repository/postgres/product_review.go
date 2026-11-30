@@ -5,17 +5,24 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
+	authContract "vibe_market/backend/contracts/auth"
 	"vibe_market/backend/services/catalog/internal/products/domain"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type ProductReviewRepoPostgres struct {
-	db *sql.DB
+	db          *sql.DB
+	buyerClient authContract.BuyerProfileServiceClient
 }
 
 func NewProductReviewRepo(db *sql.DB) *ProductReviewRepoPostgres {
 	return &ProductReviewRepoPostgres{db: db}
+}
+
+func (r *ProductReviewRepoPostgres) SetBuyerClient(client authContract.BuyerProfileServiceClient) {
+	r.buyerClient = client
 }
 
 func (r *ProductReviewRepoPostgres) Insert(pr domain.ProductReview) error {
@@ -72,45 +79,73 @@ func reviewCursorCondition(sortBy domain.ProductReviewSortBy, cursor *domain.Pro
 }
 
 func (r *ProductReviewRepoPostgres) SelectByProductID(ctx context.Context, params domain.ProductReviewsParams) (domain.ProductReviewsPage, error) {
-	args := []any{params.ProductID, params.Limit + 1}
-	cursorClause, args := reviewCursorCondition(params.SortBy, params.Cursor, args)
-	orderBy := reviewSortOrderBy(params.SortBy)
-
-	query := fmt.Sprintf(`
-		SELECT pr.buyer_id, b.name, b.surname, b.patronymic, b.avatar_url, pr.review, pr.rating, pr.created_at
+	if r.buyerClient == nil {
+		return domain.ProductReviewsPage{}, errors.New("клиент Auth для профилей покупателей не настроен")
+	}
+	if params.Limit <= 0 {
+		return domain.ProductReviewsPage{}, domain.ErrProductReviewLimitInvalid
+	}
+	reviews := make([]domain.ProductReviewListItem, 0, params.Limit+1)
+	cursor := params.Cursor
+	for len(reviews) <= params.Limit {
+		args := []any{params.ProductID, params.Limit + 1 - len(reviews)}
+		cursorClause, args := reviewCursorCondition(params.SortBy, cursor, args)
+		query := fmt.Sprintf(`
+		SELECT pr.buyer_id, pr.review, pr.rating, pr.created_at
 		FROM product_review pr
-		JOIN buyer b ON b.user_id = pr.buyer_id
 		WHERE pr.product_id = $1
 		%s
 		ORDER BY %s
 		LIMIT $2
-	`, cursorClause, orderBy)
+	`, cursorClause, reviewSortOrderBy(params.SortBy))
 
-	rows, err := r.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return domain.ProductReviewsPage{}, err
-	}
-	defer rows.Close()
-
-	reviews := make([]domain.ProductReviewListItem, 0, params.Limit)
-	for rows.Next() {
-		var item domain.ProductReviewListItem
-		if err := rows.Scan(
-			&item.BuyerID,
-			&item.BuyerName,
-			&item.BuyerSurname,
-			&item.BuyerPatronymic,
-			&item.BuyerAvatarURL,
-			&item.Review,
-			&item.Rating,
-			&item.CreatedAt,
-		); err != nil {
+		rows, err := r.db.QueryContext(ctx, query, args...)
+		if err != nil {
 			return domain.ProductReviewsPage{}, err
 		}
-		reviews = append(reviews, item)
-	}
-	if err := rows.Err(); err != nil {
-		return domain.ProductReviewsPage{}, err
+		var batch []domain.ProductReviewListItem
+		var buyerIDs []int64
+		for rows.Next() {
+			var item domain.ProductReviewListItem
+			if err := rows.Scan(&item.BuyerID, &item.Review, &item.Rating, &item.CreatedAt); err != nil {
+				rows.Close()
+				return domain.ProductReviewsPage{}, err
+			}
+			batch = append(batch, item)
+			buyerIDs = append(buyerIDs, item.BuyerID)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return domain.ProductReviewsPage{}, err
+		}
+		if len(batch) == 0 {
+			break
+		}
+		last := batch[len(batch)-1]
+		cursor = &domain.ProductReviewCursor{CreatedAt: last.CreatedAt, BuyerID: last.BuyerID, Rating: last.Rating}
+		rpcCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		profiles, err := r.buyerClient.GetBuyerProfiles(rpcCtx, &authContract.GetBuyerProfilesRequest{BuyerIDs: buyerIDs})
+		cancel()
+		if err != nil {
+			return domain.ProductReviewsPage{}, err
+		}
+		if profiles == nil {
+			return domain.ProductReviewsPage{}, errors.New("Auth вернул пустой ответ профилей покупателей")
+		}
+		byID := make(map[int64]authContract.BuyerProfile, len(profiles.Buyers))
+		for _, profile := range profiles.Buyers {
+			byID[profile.BuyerID] = profile
+		}
+		for _, item := range batch {
+			profile, ok := byID[item.BuyerID]
+			if !ok {
+				continue
+			}
+			item.BuyerName, item.BuyerSurname = profile.Name, profile.Surname
+			item.BuyerPatronymic, item.BuyerAvatarURL = profile.Patronymic, profile.AvatarURL
+			reviews = append(reviews, item)
+		}
 	}
 
 	page := domain.ProductReviewsPage{Reviews: reviews}

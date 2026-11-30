@@ -4,12 +4,18 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	orderContract "vibe_market/backend/contracts/order"
 
 	"vibe_market/backend/services/catalog/internal/products/domain"
 )
 
 type ProductRepoPostgres struct {
-	db *sql.DB
+	db          *sql.DB
+	salesClient orderContract.ProductSalesServiceClient
+}
+
+func (r *ProductRepoPostgres) SetSalesClient(client orderContract.ProductSalesServiceClient) {
+	r.salesClient = client
 }
 
 func NewProductRepo(db *sql.DB) *ProductRepoPostgres {
@@ -65,22 +71,6 @@ func (r *ProductRepoPostgres) SelectByID(id int64, buyerID int64) (domain.Produc
 		return productByID, err
 	}
 
-	// получил ли продукт покупатель
-	row = r.db.QueryRow(`SELECT EXISTS (
-		SELECT 1
-		FROM order_product op
-		JOIN "order" o ON op.order_id = o.id
-		WHERE op.product_id = $1 AND o.order_status_id = $2 AND o.buyer_id = $3
-	)`, id, domain.OrderStatusIDCanPostReview, buyerID)
-	if row.Err() != nil {
-		return domain.ProductByID{}, row.Err()
-	}
-
-	err = row.Scan(&productByID.CanReview)
-	if err != nil {
-		return domain.ProductByID{}, err
-	}
-
 	// отправлял ли он уже отзыв
 	row = r.db.QueryRow(`SELECT EXISTS (
 		SELECT 1 FROM product_review pr WHERE pr.product_id = $1 AND pr.buyer_id = $2
@@ -95,9 +85,6 @@ func (r *ProductRepoPostgres) SelectByID(id int64, buyerID int64) (domain.Produc
 		return domain.ProductByID{}, err
 	}
 	productByID.WasReview = wasReview
-	if wasReview {
-		productByID.CanReview = false
-	}
 
 	return productByID, nil
 }

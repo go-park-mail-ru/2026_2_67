@@ -1,29 +1,39 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"vibe_market/backend/contracts/auth"
+	"vibe_market/backend/contracts/catalog"
 	"vibe_market/backend/services/order/internal/buyers/domain"
 	"vibe_market/backend/services/order/internal/common"
 )
 
 type BasketRepoPostgres struct {
-	db *sql.DB
+	db                *sql.DB
+	buyerClient       auth.BuyerServiceClient
+	pickupPointClient auth.PickupPointServiceClient
+	catalogClient     catalog.CatalogServiceClient
 }
 
-func NewBasketRepo(db *sql.DB) *BasketRepoPostgres {
-	return &BasketRepoPostgres{db: db}
+func NewBasketRepo(db *sql.DB, buyerClient auth.BuyerServiceClient, pickupPointClient auth.PickupPointServiceClient, catalogClient catalog.CatalogServiceClient) *BasketRepoPostgres {
+	return &BasketRepoPostgres{db: db, buyerClient: buyerClient, pickupPointClient: pickupPointClient, catalogClient: catalogClient}
 }
 
 func (r *BasketRepoPostgres) ensureBuyerExists(buyerID int64) error {
-	var dummy int
-	err := r.db.QueryRow("SELECT 1 FROM buyer WHERE user_id = $1;", buyerID).Scan(&dummy)
+	response, err := r.buyerClient.CheckBuyerExists(context.Background(), &auth.CheckBuyerExistsRequest{BuyerID: buyerID})
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return domain.ErrBuyerNotFound
-		}
-		return fmt.Errorf("check buyer: %w", err)
+		return fmt.Errorf("проверка покупателя: %w", err)
+	}
+	if response == nil || !response.Exists {
+		return domain.ErrBuyerNotFound
 	}
 	return nil
 }
@@ -31,7 +41,7 @@ func (r *BasketRepoPostgres) ensureBuyerExists(buyerID int64) error {
 func (r *BasketRepoPostgres) ensureBasketExists(buyerID int64) error {
 	_, err := r.db.Exec("INSERT INTO basket (buyer_id) VALUES ($1) ON CONFLICT (buyer_id) DO NOTHING;", buyerID)
 	if err != nil {
-		return fmt.Errorf("ensure basket: %w", err)
+		return fmt.Errorf("создание корзины: %w", err)
 	}
 	return nil
 }
@@ -43,67 +53,62 @@ func (r *BasketRepoPostgres) GetBasket(buyerID int64) (domain.BasketSummary, err
 	if err := r.ensureBasketExists(buyerID); err != nil {
 		return domain.BasketSummary{}, err
 	}
-
-	query := `
-		SELECT 
-			bp.product_id,
-			c.category,
-			p.name,
-			COALESCE((SELECT pp.picture_url FROM product_picture pp WHERE pp.product_id = p.id ORDER BY pp.created_at, pp.id LIMIT 1), ''),
-			p.price,
-			p.discount,
-			bp.count,
-			p.available_count,
-			s.name,
-			p.category_id
-		FROM basket b
+	rows, err := r.db.Query(`SELECT bp.product_id, bp.count FROM basket b
 		JOIN basket_product bp ON bp.basket_id = b.id
-		JOIN product p ON p.id = bp.product_id
-		JOIN category c ON c.id = p.category_id
-		JOIN seller s ON s.user_id = p.seller_id
-		WHERE b.buyer_id = $1
-		ORDER BY bp.created_at, bp.product_id;
-	`
-
-	rows, err := r.db.Query(query, buyerID)
+		WHERE b.buyer_id = $1 ORDER BY bp.created_at, bp.product_id`, buyerID)
 	if err != nil {
-		return domain.BasketSummary{}, fmt.Errorf("query basket: %w", err)
+		return domain.BasketSummary{}, fmt.Errorf("получение корзины: %w", err)
 	}
 	defer rows.Close()
-
-	summary := domain.BasketSummary{
-		Items:           make([]domain.BasketItem, 0),
-		BasketSum:       0,
-		BasketSumResult: 0,
-	}
-
+	var items []domain.BasketItem
+	var ids []int64
 	for rows.Next() {
 		var item domain.BasketItem
-		if err := rows.Scan(
-			&item.ProductID,
-			&item.CategoryName,
-			&item.Name,
-			&item.PictureURL,
-			&item.Price,
-			&item.Discount,
-			&item.Count,
-			&item.AvailableCount,
-			&item.SellerName,
-			&item.CategoryID,
-		); err != nil {
-			return domain.BasketSummary{}, fmt.Errorf("scan basket item: %w", err)
+		if err := rows.Scan(&item.ProductID, &item.Count); err != nil {
+			return domain.BasketSummary{}, fmt.Errorf("чтение товара корзины: %w", err)
 		}
-
+		items = append(items, item)
+		ids = append(ids, item.ProductID)
+	}
+	if err := rows.Err(); err != nil {
+		return domain.BasketSummary{}, fmt.Errorf("чтение корзины: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return domain.BasketSummary{}, fmt.Errorf("закрытие строк корзины: %w", err)
+	}
+	summary := domain.BasketSummary{Items: make([]domain.BasketItem, 0)}
+	if len(ids) == 0 {
+		return summary, nil
+	}
+	response, err := r.catalogClient.GetProducts(context.Background(), &catalog.GetProductsRequest{ProductIDs: ids})
+	if err != nil {
+		return domain.BasketSummary{}, fmt.Errorf("получение товаров корзины: %w", err)
+	}
+	if response == nil {
+		return domain.BasketSummary{}, errors.New("каталог вернул пустой ответ товаров корзины")
+	}
+	products := make(map[int64]catalog.Product, len(response.Products))
+	for _, product := range response.Products {
+		products[product.ID] = product
+	}
+	for _, item := range items {
+		product, ok := products[item.ProductID]
+		if !ok {
+			// The former INNER JOIN product removed deleted products from the basket.
+			continue
+		}
+		item.CategoryName, item.CategoryID = product.CategoryName, product.CategoryID
+		item.Name, item.SellerName = product.Name, product.SellerName
+		if len(product.PictureURLs) > 0 {
+			item.PictureURL = product.PictureURLs[0]
+		}
+		item.Price, item.Discount = int(product.Price), int(product.Discount)
+		item.AvailableCount = int(product.AvailableCount)
 		item.PriceResult = common.CalcPriceWithDiscount(item.Price, uint(item.Discount))
 		summary.BasketSum += item.Price * item.Count
 		summary.BasketSumResult += item.PriceResult * item.Count
 		summary.Items = append(summary.Items, item)
 	}
-
-	if err := rows.Err(); err != nil {
-		return domain.BasketSummary{}, fmt.Errorf("rows basket: %w", err)
-	}
-
 	return summary, nil
 }
 
@@ -114,48 +119,32 @@ func (r *BasketRepoPostgres) AddProduct(buyerID int64, productID int64, count in
 	if err := r.ensureBuyerExists(buyerID); err != nil {
 		return err
 	}
-
-	var availableCount int
-	err := r.db.QueryRow("SELECT available_count FROM product WHERE id = $1;", productID).Scan(&availableCount)
+	response, err := r.catalogClient.GetProducts(context.Background(), &catalog.GetProductsRequest{ProductIDs: []int64{productID}})
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return domain.ErrProductNotFound
-		}
-		return fmt.Errorf("check product: %w", err)
+		return fmt.Errorf("проверка товара: %w", err)
 	}
-
+	if response == nil || len(response.Products) == 0 {
+		return domain.ErrProductNotFound
+	}
 	if err := r.ensureBasketExists(buyerID); err != nil {
 		return err
 	}
-
 	var currentCount int
-	err = r.db.QueryRow(`
-		SELECT bp.count
-		FROM basket b
-		JOIN basket_product bp ON bp.basket_id = b.id
-		WHERE b.buyer_id = $1 AND bp.product_id = $2;
-	`, buyerID, productID).Scan(&currentCount)
+	err = r.db.QueryRow(`SELECT bp.count FROM basket b JOIN basket_product bp ON bp.basket_id = b.id
+		WHERE b.buyer_id = $1 AND bp.product_id = $2`, buyerID, productID).Scan(&currentCount)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("check current count: %w", err)
+		return fmt.Errorf("проверка количества в корзине: %w", err)
 	}
-
-	if currentCount+count > availableCount {
+	if currentCount+count > int(response.Products[0].AvailableCount) {
 		return domain.ErrCountExceeded
 	}
-
-	query := `
-		INSERT INTO basket_product (basket_id, product_id, count)
-		SELECT b.id, $2, $3
-		FROM basket b
-		WHERE b.buyer_id = $1
+	_, err = r.db.Exec(`INSERT INTO basket_product (basket_id, product_id, count)
+		SELECT b.id, $2, $3 FROM basket b WHERE b.buyer_id = $1
 		ON CONFLICT (basket_id, product_id)
-		DO UPDATE SET count = basket_product.count + EXCLUDED.count, updated_at = NOW();
-	`
-	_, err = r.db.Exec(query, buyerID, productID, count)
+		DO UPDATE SET count = basket_product.count + EXCLUDED.count, updated_at = NOW()`, buyerID, productID, count)
 	if err != nil {
-		return fmt.Errorf("upsert basket product: %w", err)
+		return fmt.Errorf("добавление товара в корзину: %w", err)
 	}
-
 	return nil
 }
 
@@ -166,86 +155,75 @@ func (r *BasketRepoPostgres) UpdateProductCount(buyerID int64, productID int64, 
 	if err := r.ensureBuyerExists(buyerID); err != nil {
 		return err
 	}
-
-	var availableCount int
-	err := r.db.QueryRow(`
-		SELECT p.available_count
-		FROM basket b
-		JOIN basket_product bp ON bp.basket_id = b.id
-		JOIN product p ON p.id = bp.product_id
-		WHERE b.buyer_id = $1 AND bp.product_id = $2;
-	`, buyerID, productID).Scan(&availableCount)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return domain.ErrProductNotFoundInBasket
-		}
-		return fmt.Errorf("check product in basket: %w", err)
+	var exists int
+	err := r.db.QueryRow(`SELECT 1 FROM basket b JOIN basket_product bp ON bp.basket_id = b.id
+		WHERE b.buyer_id = $1 AND bp.product_id = $2`, buyerID, productID).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrProductNotFoundInBasket
 	}
-
-	if count > availableCount {
+	if err != nil {
+		return fmt.Errorf("проверка товара в корзине: %w", err)
+	}
+	response, err := r.catalogClient.GetProducts(context.Background(), &catalog.GetProductsRequest{ProductIDs: []int64{productID}})
+	if err != nil {
+		return fmt.Errorf("проверка товара: %w", err)
+	}
+	if response == nil || len(response.Products) == 0 {
+		return domain.ErrProductNotFoundInBasket
+	}
+	if count > int(response.Products[0].AvailableCount) {
 		return domain.ErrCountExceeded
 	}
-
 	if count == 0 {
-		_, err = r.db.Exec(`
-			DELETE FROM basket_product
-			WHERE basket_id = (SELECT id FROM basket WHERE buyer_id = $1)
-			  AND product_id = $2;
-		`, buyerID, productID)
+		_, err = r.db.Exec(`DELETE FROM basket_product WHERE basket_id = (SELECT id FROM basket WHERE buyer_id = $1)
+			AND product_id = $2`, buyerID, productID)
 		if err != nil {
-			return fmt.Errorf("delete basket product: %w", err)
+			return fmt.Errorf("удаление товара из корзины: %w", err)
 		}
 		return nil
 	}
-
-	_, err = r.db.Exec(`
-		UPDATE basket_product
-		SET count = $3, updated_at = NOW()
-		WHERE basket_id = (SELECT id FROM basket WHERE buyer_id = $1)
-		  AND product_id = $2;
-	`, buyerID, productID, count)
+	_, err = r.db.Exec(`UPDATE basket_product SET count = $3, updated_at = NOW()
+		WHERE basket_id = (SELECT id FROM basket WHERE buyer_id = $1) AND product_id = $2`, buyerID, productID, count)
 	if err != nil {
-		return fmt.Errorf("update basket product: %w", err)
+		return fmt.Errorf("обновление товара в корзине: %w", err)
 	}
-
 	return nil
 }
 
 func (r *BasketRepoPostgres) GetNearestPickupPoint(lat, lng float64) (domain.PickupPoint, error) {
-	query := `
-		SELECT user_id, longitude, latitude, start_time::text, end_time::text
-		FROM pickup_point
-		ORDER BY earth_distance(ll_to_earth(latitude, longitude), ll_to_earth($1, $2)) ASC
-		LIMIT 1;
-	`
-	var p domain.PickupPoint
-	err := r.db.QueryRow(query, lat, lng).Scan(&p.UserID, &p.Longitude, &p.Latitude, &p.StartTime, &p.EndTime)
+	response, err := r.pickupPointClient.GetNearestPickupPoint(context.Background(), &auth.GetNearestPickupPointRequest{Latitude: lat, Longitude: lng})
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return domain.PickupPoint{}, domain.ErrNoPickupPoints
-		}
-		return domain.PickupPoint{}, fmt.Errorf("nearest pickup point: %w", err)
+		return domain.PickupPoint{}, fmt.Errorf("получение ближайшего пункта выдачи: %w", err)
 	}
-	return p, nil
+	if response == nil || response.PickupPoint == nil {
+		return domain.PickupPoint{}, domain.ErrNoPickupPoints
+	}
+	p := response.PickupPoint
+	return domain.PickupPoint{UserID: p.PickupPointID, Longitude: p.Longitude, Latitude: p.Latitude, StartTime: p.StartTime, EndTime: p.EndTime}, nil
 }
 
 func (r *BasketRepoPostgres) GetPromocode(code string) (*domain.Promocode, error) {
-	query := `
-		SELECT id, code, available_category_id, discount, start_datetime, end_datetime
-		FROM promocode
-		WHERE UPPER(code) = UPPER($1) AND NOW() BETWEEN start_datetime AND end_datetime;
-	`
-	var p domain.Promocode
-	var catID sql.NullInt64
-	err := r.db.QueryRow(query, code).Scan(&p.ID, &p.Code, &catID, &p.Discount, &p.StartDatetime, &p.EndDatetime)
+	if strings.TrimSpace(code) == "" {
+		return nil, domain.ErrPromocodeNotFoundOrExpired
+	}
+	response, err := r.catalogClient.GetPromocode(context.Background(), &catalog.GetPromocodeRequest{Code: code})
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if status.Code(err) == codes.NotFound {
 			return nil, domain.ErrPromocodeNotFoundOrExpired
 		}
-		return nil, fmt.Errorf("get promocode: %w", err)
+		return nil, fmt.Errorf("получение промокода: %w", err)
 	}
-	if catID.Valid {
-		p.AvailableCategoryID = &catID.Int64
+	if response == nil || response.Promocode == nil {
+		return nil, domain.ErrPromocodeNotFoundOrExpired
 	}
-	return &p, nil
+	p := response.Promocode
+	start, err := time.Parse(time.RFC3339Nano, p.StartDatetime)
+	if err != nil {
+		return nil, fmt.Errorf("дата начала промокода: %w", err)
+	}
+	end, err := time.Parse(time.RFC3339Nano, p.EndDatetime)
+	if err != nil {
+		return nil, fmt.Errorf("дата окончания промокода: %w", err)
+	}
+	return &domain.Promocode{ID: p.ID, Code: p.Code, AvailableCategoryID: p.AvailableCategoryID, Discount: int(p.Discount), StartDatetime: start, EndDatetime: end}, nil
 }

@@ -8,8 +8,52 @@ service AuthService {
   rpc VerifyAccessToken(VerifyAccessTokenRequest) returns (VerifyAccessTokenResponse);
 }
 
+service BuyerProfileService {
+  rpc GetBuyerProfiles(GetBuyerProfilesRequest) returns (GetBuyerProfilesResponse);
+}
+
+service BuyerService {
+  rpc CheckBuyerExists(CheckBuyerExistsRequest) returns (CheckBuyerExistsResponse);
+}
+
+service PickupPointService {
+  rpc GetNearestPickupPoint(GetNearestPickupPointRequest) returns (GetNearestPickupPointResponse);
+  rpc GetPickupPoints(GetPickupPointsRequest) returns (GetPickupPointsResponse);
+  rpc GetPickupPointsByIDs(GetPickupPointsByIDsRequest) returns (GetPickupPointsByIDsResponse);
+}
+
+message GetBuyerProfilesRequest { repeated int64 buyer_ids = 1; }
+message BuyerProfile {
+  int64 buyer_id = 1;
+  string name = 2;
+  optional string surname = 3;
+  optional string patronymic = 4;
+  optional string avatar_url = 5;
+}
+message GetBuyerProfilesResponse { repeated BuyerProfile buyers = 1; }
+
 message VerifyAccessTokenRequest { string access_token = 1; }
 message VerifyAccessTokenResponse {
   bool authorized = 1;
   int64 user_id = 2;
 }
+
+message CheckBuyerExistsRequest { int64 buyer_id = 1; }
+message CheckBuyerExistsResponse { bool exists = 1; }
+
+message PickupPoint {
+  int64 pickup_point_id = 1;
+  double longitude = 2;
+  double latitude = 3;
+  string start_time = 4;
+  string end_time = 5;
+}
+message GetNearestPickupPointRequest {
+  double latitude = 1;
+  double longitude = 2;
+}
+message GetNearestPickupPointResponse { PickupPoint pickup_point = 1; }
+message GetPickupPointsRequest {}
+message GetPickupPointsResponse { repeated PickupPoint pickup_points = 1; }
+message GetPickupPointsByIDsRequest { repeated int64 pickup_point_ids = 1; }
+message GetPickupPointsByIDsResponse { repeated PickupPoint pickup_points = 1; }

@@ -22,15 +22,6 @@ BEGIN
     SELECT ARRAY_AGG(id) INTO seed_ids FROM "user" WHERE email = ANY(seed_emails);
     PERFORM user_id FROM pickup_point WHERE user_id = ANY(seed_ids) ORDER BY user_id FOR UPDATE;
 
-    IF EXISTS (SELECT 1 FROM "order" WHERE pickup_point_id = ANY(seed_ids)) THEN
-        RAISE EXCEPTION 'Cannot remove seeded Moscow pickup points: orders reference them';
-    END IF;
-
-    IF EXISTS (SELECT 1 FROM buyer WHERE user_id = ANY(seed_ids))
-        OR EXISTS (SELECT 1 FROM seller WHERE user_id = ANY(seed_ids)) THEN
-        RAISE EXCEPTION 'Cannot remove seeded Moscow pickup points: accounts have other profiles';
-    END IF;
-
     -- Профили pickup_point удаляются по ON DELETE CASCADE.
     DELETE FROM "user" WHERE id = ANY(seed_ids);
 END;

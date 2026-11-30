@@ -10,8 +10,9 @@ import (
 )
 
 type GRPCRepo struct {
-	client     orderContract.OrderServiceClient
-	connection *grpc.ClientConn
+	client      orderContract.OrderServiceClient
+	salesClient orderContract.ProductSalesServiceClient
+	connection  *grpc.ClientConn
 }
 
 func NewGRPCRepo(address string) (*GRPCRepo, error) {
@@ -19,7 +20,10 @@ func NewGRPCRepo(address string) (*GRPCRepo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &GRPCRepo{client: orderContract.NewOrderServiceClient(connection), connection: connection}, nil
+	return &GRPCRepo{client: orderContract.NewOrderServiceClient(connection), salesClient: orderContract.NewProductSalesServiceClient(connection), connection: connection}, nil
+}
+func (r *GRPCRepo) GetProductSales(ctx context.Context, request *orderContract.GetProductSalesRequest, options ...grpc.CallOption) (*orderContract.GetProductSalesResponse, error) {
+	return r.salesClient.GetProductSales(ctx, request, options...)
 }
 func (r *GRPCRepo) Close() error { return r.connection.Close() }
 func (r *GRPCRepo) SelectByProductIDAndBuyerID(productID, buyerID int64) ([]Order, error) {

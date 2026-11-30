@@ -28,10 +28,7 @@ var allowedOrigins = []string{
 const dbMaxOpenConn = 20
 
 func NewPostgresClient() *sql.DB {
-	dbSchema := os.Getenv("DB_SCHEMA")
-	if dbSchema == "" {
-		dbSchema = "onlineconf"
-	}
+	const dbSchema = "onlineconf"
 	connURL := fmt.Sprintf(
 		"postgres://%s:%s@%s:%s/%s?sslmode=disable&search_path=%s",
 		os.Getenv("DB_USER"), os.Getenv("DB_PASSWORD"), os.Getenv("DB_HOST"), os.Getenv("DB_PORT"), os.Getenv("DB_NAME"),

@@ -20,6 +20,11 @@ type ProductReviewUsecase interface {
 
 type ProductUsecaseImpl struct {
 	productRepo domain.ProductRepo
+	orderRepo   ordersclient.Repo
+}
+
+func (u *ProductUsecaseImpl) SetOrderRepo(orderRepo ordersclient.Repo) {
+	u.orderRepo = orderRepo
 }
 
 type ProductReviewUsecaseImpl struct {

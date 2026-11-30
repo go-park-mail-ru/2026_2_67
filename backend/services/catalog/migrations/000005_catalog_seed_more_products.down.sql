@@ -1,5 +1,5 @@
 DELETE FROM product AS p
-USING seller AS s, "user" AS u,
+USING seller AS s,
     (VALUES
         ('seed.digital-workshop@example.test', 'Беспроводная мышь Silent Click'),
         ('seed.digital-workshop@example.test', 'Механическая клавиатура KeyCraft TKL'),
@@ -36,11 +36,10 @@ USING seller AS s, "user" AS u,
         ('seed.fresh-market@example.test', 'Куриное мясо')
     ) AS products(seller_email, name)
 WHERE p.seller_id = s.user_id
-    AND s.user_id = u.id
-    AND u.email = products.seller_email
+    AND s.email = products.seller_email
     AND p.name = products.name;
 
-DELETE FROM "user"
+DELETE FROM seller
 WHERE email IN (
     'seed.digital-workshop@example.test',
     'seed.northern-thread@example.test',

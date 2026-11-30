@@ -28,7 +28,7 @@ func normalizeIDSlice(ids []int64) []int64 {
 func (r *FeatureFlagRepoPostgres) List(scope string, query string) ([]domain.FeatureFlag, error) {
 	const sqlQuery = `
 		SELECT id, key, scope, enabled, rollout_percent, whitelist, blacklist, description, created_by, updated_by, created_at, updated_at
-		FROM oc_feature_flag
+		FROM onlineconf.oc_feature_flag
 		WHERE ($1 = '' OR scope = $1)
 		  AND ($2 = '' OR key ILIKE '%' || $2 || '%' OR description ILIKE '%' || $2 || '%')
 		ORDER BY scope ASC, key ASC;
@@ -76,7 +76,7 @@ func (r *FeatureFlagRepoPostgres) List(scope string, query string) ([]domain.Fea
 func (r *FeatureFlagRepoPostgres) GetByID(id int64) (domain.FeatureFlag, error) {
 	const sqlQuery = `
 		SELECT id, key, scope, enabled, rollout_percent, whitelist, blacklist, description, created_by, updated_by, created_at, updated_at
-		FROM oc_feature_flag
+		FROM onlineconf.oc_feature_flag
 		WHERE id = $1;
 	`
 
@@ -111,7 +111,7 @@ func (r *FeatureFlagRepoPostgres) GetByID(id int64) (domain.FeatureFlag, error) 
 
 func (r *FeatureFlagRepoPostgres) Create(flag domain.FeatureFlag) (domain.FeatureFlag, error) {
 	const sqlQuery = `
-		INSERT INTO oc_feature_flag (key, scope, enabled, rollout_percent, whitelist, blacklist, description, created_by, updated_by)
+		INSERT INTO onlineconf.oc_feature_flag (key, scope, enabled, rollout_percent, whitelist, blacklist, description, created_by, updated_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
 		RETURNING id, key, scope, enabled, rollout_percent, whitelist, blacklist, description, created_by, updated_by, created_at, updated_at;
 	`
@@ -158,7 +158,7 @@ func (r *FeatureFlagRepoPostgres) Create(flag domain.FeatureFlag) (domain.Featur
 
 func (r *FeatureFlagRepoPostgres) Update(flag domain.FeatureFlag) (domain.FeatureFlag, error) {
 	const sqlQuery = `
-		UPDATE oc_feature_flag
+		UPDATE onlineconf.oc_feature_flag
 		SET enabled = $2,
 		    rollout_percent = $3,
 		    whitelist = $4,
@@ -210,7 +210,7 @@ func (r *FeatureFlagRepoPostgres) Update(flag domain.FeatureFlag) (domain.Featur
 
 func (r *FeatureFlagRepoPostgres) Delete(id int64) (domain.FeatureFlag, error) {
 	const sqlQuery = `
-		DELETE FROM oc_feature_flag
+		DELETE FROM onlineconf.oc_feature_flag
 		WHERE id = $1
 		RETURNING id, key, scope, enabled, rollout_percent, whitelist, blacklist, description, created_by, updated_by, created_at, updated_at;
 	`

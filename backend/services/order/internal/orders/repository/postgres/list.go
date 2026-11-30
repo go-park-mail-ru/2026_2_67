@@ -6,37 +6,24 @@ import (
 	"fmt"
 	"time"
 
+	"vibe_market/backend/contracts/auth"
+	"vibe_market/backend/contracts/catalog"
 	"vibe_market/backend/services/order/internal/orders/domain"
 )
 
 const listOrdersQuery = `
  SELECT o.id, os.status, o.created_at, o.updated_at,
- pp.user_id, pp.longitude, pp.latitude, pp.start_time::text, pp.end_time::text,
- pc.code
+ o.pickup_point_id, o.promocode_id
  FROM "order" o
  JOIN order_status os ON os.id = o.order_status_id
- JOIN pickup_point pp ON pp.user_id = o.pickup_point_id
- LEFT JOIN promocode pc ON pc.id = o.promocode_id
 	WHERE o.buyer_id = $1`
 
 const listProductsQuery = `
- SELECT op.order_id, op.id, p.id, p.name, COALESCE(p.description, ''),
- c.category, s.user_id, s.name, s.avatar_url, op.count, op.price
+ SELECT op.order_id, op.product_id, op.count, op.price
  FROM order_product op
  JOIN "order" o ON o.id = op.order_id
- JOIN product p ON p.id = op.product_id
- JOIN category c ON c.id = p.category_id
- JOIN seller s ON s.user_id = p.seller_id
  WHERE o.buyer_id = $1
  ORDER BY op.order_id, op.id`
-
-const listPicturesQuery = `
- SELECT op.order_id, op.id, pp.picture_url
- FROM product_picture pp
- JOIN order_product op ON op.product_id = pp.product_id
- JOIN "order" o ON o.id = op.order_id
- WHERE o.buyer_id = $1
- ORDER BY op.order_id, op.id, pp.id`
 
 func (r *OrderRepoPostgres) Orders(ctx context.Context, buyerID int64, params domain.OrdersParams) (domain.OrderPage, error) {
 	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -46,22 +33,20 @@ func (r *OrderRepoPostgres) Orders(ctx context.Context, buyerID int64, params do
 	defer tx.Rollback()
 
 	orders := make([]domain.OrderView, 0)
+	hasNextPage := false
+	promocodeIDsByOrder := make(map[int64]int64)
 	query, args := buildOrdersQuery(params, buyerID)
 	err = readOrderRows(ctx, tx, query, args, func(rows *sql.Rows) error {
 		o := domain.OrderView{
 			Products: make([]domain.OrderProductView, 0),
 		}
-		var code sql.NullString
-		var startTime, endTime string
+		var promocodeID sql.NullInt64
 		if err := rows.Scan(&o.ID, &o.Status, &o.CreatedAt, &o.UpdatedAt,
-			&o.PickupPoint.ID, &o.PickupPoint.Longitude, &o.PickupPoint.Latitude,
-			&startTime, &endTime, &code); err != nil {
+			&o.PickupPoint.ID, &promocodeID); err != nil {
 			return err
 		}
-		o.PickupPoint.StartTime = parsePickupPointTime(startTime)
-		o.PickupPoint.EndTime = parsePickupPointTime(endTime)
-		if code.Valid {
-			o.Promocode = &code.String
+		if promocodeID.Valid {
+			promocodeIDsByOrder[o.ID] = promocodeID.Int64
 		}
 		orders = append(orders, o)
 		return nil
@@ -69,65 +54,126 @@ func (r *OrderRepoPostgres) Orders(ctx context.Context, buyerID int64, params do
 	if err != nil {
 		return domain.OrderPage{}, fmt.Errorf("list orders: %w", err)
 	}
-	hasNextPage := uint(len(orders)) > params.Limit
-	if hasNextPage {
-		orders = orders[:params.Limit]
-	}
-
 	if len(orders) > 0 {
-		type productIndexKey struct {
-			orderID int64
-			itemID  int64
-		}
 		orderViews := make(map[int64]*domain.OrderView, len(orders))
 		for index := range orders {
 			orderViews[orders[index].ID] = &orders[index]
 		}
-		productIndexes := make(map[productIndexKey]int)
 		err = readOrderRows(ctx, tx, listProductsQuery, []any{buyerID}, func(rows *sql.Rows) error {
-			var orderID, itemID int64
+			var orderID int64
 			p := domain.OrderProductView{OrderProduct: domain.OrderProduct{}, PictureURLS: make([]string, 0)}
-			var avatarURL *string
-			if err := rows.Scan(&orderID, &itemID, &p.ProductID, &p.Name, &p.Description,
-				&p.Category, &p.Seller.UserID, &p.Seller.Name, &avatarURL, &p.Count, &p.Price); err != nil {
+			if err := rows.Scan(&orderID, &p.ProductID, &p.Count, &p.Price); err != nil {
 				return err
 			}
 			p.OrderID = orderID
-			p.Seller.AvatarURL = avatarURL
 			p.TotalPrice = int(p.Count) * p.Price
 			o, ok := orderViews[orderID]
 			if !ok {
 				return nil
 			}
 			o.Products = append(o.Products, p)
-			productIndexes[productIndexKey{orderID: orderID, itemID: itemID}] = len(o.Products) - 1
 			return nil
 		})
 		if err != nil {
 			return domain.OrderPage{}, fmt.Errorf("list order products: %w", err)
 		}
-		err = readOrderRows(ctx, tx, listPicturesQuery, []any{buyerID}, func(rows *sql.Rows) error {
-			var orderID, itemID int64
-			var url string
-			if err := rows.Scan(&orderID, &itemID, &url); err != nil {
-				return err
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.OrderPage{}, fmt.Errorf("не удалось завершить чтение заказов: %w", err)
+	}
+	if len(orders) > 0 {
+		pickupIDs, promoIDs, productIDs := []int64{}, []int64{}, []int64{}
+		pickupsSeen, promosSeen, productsSeen := map[int64]bool{}, map[int64]bool{}, map[int64]bool{}
+		for _, o := range orders {
+			if !pickupsSeen[o.PickupPoint.ID] {
+				pickupIDs = append(pickupIDs, o.PickupPoint.ID)
+				pickupsSeen[o.PickupPoint.ID] = true
 			}
-			if _, ok := orderViews[orderID]; !ok {
-				return nil
+			if id, ok := promocodeIDsByOrder[o.ID]; ok && !promosSeen[id] {
+				promoIDs = append(promoIDs, id)
+				promosSeen[id] = true
 			}
-			productIndex, ok := productIndexes[productIndexKey{orderID: orderID, itemID: itemID}]
-			if !ok {
-				return nil
+			for _, p := range o.Products {
+				if !productsSeen[p.ProductID] {
+					productIDs = append(productIDs, p.ProductID)
+					productsSeen[p.ProductID] = true
+				}
 			}
-			o := orderViews[orderID]
-			if productIndex < 0 || productIndex >= len(o.Products) {
-				return nil
-			}
-			o.Products[productIndex].PictureURLS = append(o.Products[productIndex].PictureURLS, url)
-			return nil
-		})
+		}
+		pickupResponse, err := r.pickupClient.GetPickupPointsByIDs(ctx, &auth.GetPickupPointsByIDsRequest{PickupPointIDs: pickupIDs})
 		if err != nil {
-			return domain.OrderPage{}, fmt.Errorf("list order pictures: %w", err)
+			return domain.OrderPage{}, fmt.Errorf("не удалось получить пункты выдачи: %w", err)
+		}
+		if pickupResponse == nil {
+			return domain.OrderPage{}, fmt.Errorf("Auth вернул пустой ответ пунктов выдачи")
+		}
+		pickups := make(map[int64]auth.PickupPoint, len(pickupResponse.PickupPoints))
+		for _, p := range pickupResponse.PickupPoints {
+			pickups[p.PickupPointID] = p
+		}
+		promos := map[int64]string{}
+		if len(promoIDs) > 0 {
+			response, err := r.catalogClient.GetPromocodes(ctx, &catalog.GetPromocodesRequest{PromocodeIDs: promoIDs})
+			if err != nil {
+				return domain.OrderPage{}, fmt.Errorf("не удалось получить промокоды: %w", err)
+			}
+			if response == nil {
+				return domain.OrderPage{}, fmt.Errorf("Catalog вернул пустой ответ промокодов")
+			}
+			for _, p := range response.Promocodes {
+				promos[p.ID] = p.Code
+			}
+		}
+		products := map[int64]catalog.Product{}
+		if len(productIDs) > 0 {
+			response, err := r.catalogClient.GetProducts(ctx, &catalog.GetProductsRequest{ProductIDs: productIDs})
+			if err != nil {
+				return domain.OrderPage{}, fmt.Errorf("не удалось получить товары: %w", err)
+			}
+			if response == nil {
+				return domain.OrderPage{}, fmt.Errorf("Catalog вернул пустой ответ товаров")
+			}
+			for _, p := range response.Products {
+				products[p.ID] = p
+			}
+		}
+		filteredOrders := orders[:0]
+		for i := range orders {
+			o := &orders[i]
+			pickup, ok := pickups[o.PickupPoint.ID]
+			if !ok {
+				// The former INNER JOIN pickup_point removed orders with deleted pickups.
+				continue
+			}
+			o.PickupPoint.Longitude, o.PickupPoint.Latitude = pickup.Longitude, pickup.Latitude
+			o.PickupPoint.StartTime, o.PickupPoint.EndTime = parsePickupPointTime(pickup.StartTime), parsePickupPointTime(pickup.EndTime)
+			if id, ok := promocodeIDsByOrder[o.ID]; ok {
+				code, found := promos[id]
+				if found {
+					// Keep nil when the LEFT JOIN target was removed.
+					o.Promocode = &code
+				}
+			}
+			productsForOrder := o.Products[:0]
+			for j := range o.Products {
+				p := &o.Products[j]
+				product, ok := products[p.ProductID]
+				if !ok {
+					// The former INNER JOIN product removed deleted order products.
+					continue
+				}
+				p.Name, p.Description, p.Category = product.Name, product.Description, product.CategoryName
+				p.Seller.UserID, p.Seller.Name, p.Seller.AvatarURL = product.SellerID, product.SellerName, product.SellerAvatarURL
+				p.PictureURLS = append(p.PictureURLS, product.PictureURLs...)
+				productsForOrder = append(productsForOrder, *p)
+			}
+			o.Products = productsForOrder
+			filteredOrders = append(filteredOrders, *o)
+		}
+		orders = filteredOrders
+		hasNextPage = uint(len(orders)) > params.Limit
+		if hasNextPage {
+			orders = orders[:params.Limit]
 		}
 	}
 	for i := range orders {
@@ -135,9 +181,6 @@ func (r *OrderRepoPostgres) Orders(ctx context.Context, buyerID int64, params do
 			orders[i].TotalCount += orders[i].Products[j].Count
 			orders[i].TotalPrice += orders[i].Products[j].TotalPrice
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return domain.OrderPage{}, fmt.Errorf("commit list orders tx: %w", err)
 	}
 	page := domain.OrderPage{Orders: orders}
 	if hasNextPage && len(orders) > 0 {
@@ -194,7 +237,7 @@ func buildOrdersQuery(params domain.OrdersParams, buyerID int64) (string, []any)
 	if params.SortBy == domain.OrderSortByAscDate {
 		direction = "ASC"
 	}
-	query += fmt.Sprintf(" ORDER BY o.created_at %s, o.id %s LIMIT $%d", direction, direction, argNumber)
-	args = append(args, params.Limit+1)
+	// Apply the page size after remote INNER JOIN equivalents are resolved.
+	query += fmt.Sprintf(" ORDER BY o.created_at %s, o.id %s", direction, direction)
 	return query, args
 }

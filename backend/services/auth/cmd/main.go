@@ -80,6 +80,9 @@ func main() {
 	}
 	grpcServer := grpc.NewServer()
 	authContract.RegisterAuthServiceServer(grpcServer, grpcserver.NewAuthServer([]byte(os.Getenv("JWT_SECRET"))))
+	authContract.RegisterBuyerProfileServiceServer(grpcServer, grpcserver.NewBuyerProfileServer(buyerRepo))
+	authContract.RegisterBuyerServiceServer(grpcServer, grpcserver.NewBuyerServer(buyerRepo))
+	authContract.RegisterPickupPointServiceServer(grpcServer, grpcserver.NewPickupPointServer(buyerRepo))
 	go func() {
 		if serveErr := grpcServer.Serve(grpcListener); serveErr != nil {
 			logger.Error("Auth gRPC остановлен", zap.Error(serveErr))

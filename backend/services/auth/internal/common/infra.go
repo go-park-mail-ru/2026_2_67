@@ -30,10 +30,7 @@ func NewRedisClient() *redis.Client {
 
 // NewPostgresClient создает и проверяет пул подключений к PostgreSQL из переменных окружения.
 func NewPostgresClient() *sql.DB {
-	dbSchema := os.Getenv("DB_SCHEMA")
-	if dbSchema == "" {
-		dbSchema = "auth"
-	}
+	const dbSchema = "auth"
 	connURL := fmt.Sprintf(
 		"postgres://%s:%s@%s:%s/%s?sslmode=disable&search_path=%s",
 		os.Getenv("DB_USER"),

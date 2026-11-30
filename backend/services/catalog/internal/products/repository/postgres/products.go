@@ -1,10 +1,14 @@
 package postgres
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
+	"time"
+	orderContract "vibe_market/backend/contracts/order"
 	"vibe_market/backend/services/catalog/internal/products/domain"
 	sellerDomain "vibe_market/backend/services/catalog/internal/sellers/domain"
 )
@@ -181,12 +185,33 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 	buyCountColumn := ""
 	productSource := "product p"
 	if params.SortBy == domain.SortByBuyCount {
+		if r.salesClient == nil {
+			return domain.ProductsPage{}, errors.New("клиент Order для статистики продаж не настроен")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		sales, err := r.salesClient.GetProductSales(ctx, &orderContract.GetProductSalesRequest{})
+		cancel()
+		if err != nil {
+			return domain.ProductsPage{}, err
+		}
+		if sales == nil {
+			return domain.ProductsPage{}, errors.New("Order вернул пустой ответ статистики продаж")
+		}
+		if sales.Sales == nil {
+			sales.Sales = []orderContract.ProductSales{}
+		}
+		salesJSON, err := json.Marshal(sales.Sales)
+		if err != nil {
+			return domain.ProductsPage{}, err
+		}
+		args = append(args, string(salesJSON))
 		buyCountColumn = "p.buy_count,"
-		productSource = `(SELECT p.*, COALESCE(SUM(op.count) FILTER (WHERE o.order_status_id = 4), 0) AS buy_count
-			FROM product p
-			LEFT JOIN order_product op ON op.product_id = p.id
-			LEFT JOIN "order" o ON o.id = op.order_id
-			GROUP BY p.id) p`
+		productSource = fmt.Sprintf(`(SELECT p.*, COALESCE(sales.buy_count, 0) AS buy_count
+			FROM product p LEFT JOIN (
+				SELECT product_id, SUM(count) AS buy_count
+				FROM json_to_recordset($%d::json) AS s(product_id bigint, count bigint)
+				GROUP BY product_id
+			) sales ON sales.product_id = p.id) p`, len(args))
 	}
 	query := `SELECT p.id, p.category_id, p.seller_id, p.price, p.discount, p.name,
 		p.description, p.available_count, ` + buyCountColumn + ` p.created_at, p.updated_at,

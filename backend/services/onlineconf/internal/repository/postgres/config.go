@@ -22,7 +22,7 @@ func NewConfigRepo(db *sql.DB) *ConfigRepoPostgres {
 func (r *ConfigRepoPostgres) List(scope string, query string) ([]domain.Config, error) {
 	const sqlQuery = `
 		SELECT id, key, scope, value_type, value, description, created_by, updated_by, created_at, updated_at
-		FROM oc_config
+		FROM onlineconf.oc_config
 		WHERE ($1 = '' OR scope = $1)
 		  AND ($2 = '' OR key ILIKE '%' || $2 || '%' OR description ILIKE '%' || $2 || '%')
 		ORDER BY scope ASC, key ASC;
@@ -66,7 +66,7 @@ func (r *ConfigRepoPostgres) List(scope string, query string) ([]domain.Config, 
 func (r *ConfigRepoPostgres) GetByID(id int64) (domain.Config, error) {
 	const sqlQuery = `
 		SELECT id, key, scope, value_type, value, description, created_by, updated_by, created_at, updated_at
-		FROM oc_config
+		FROM onlineconf.oc_config
 		WHERE id = $1;
 	`
 
@@ -97,7 +97,7 @@ func (r *ConfigRepoPostgres) GetByID(id int64) (domain.Config, error) {
 
 func (r *ConfigRepoPostgres) Create(cfg domain.Config) (domain.Config, error) {
 	const sqlQuery = `
-		INSERT INTO oc_config (key, scope, value_type, value, description, created_by, updated_by)
+		INSERT INTO onlineconf.oc_config (key, scope, value_type, value, description, created_by, updated_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $6)
 		RETURNING id, key, scope, value_type, value, description, created_by, updated_by, created_at, updated_at;
 	`
@@ -138,7 +138,7 @@ func (r *ConfigRepoPostgres) Create(cfg domain.Config) (domain.Config, error) {
 
 func (r *ConfigRepoPostgres) Update(cfg domain.Config) (domain.Config, error) {
 	const sqlQuery = `
-		UPDATE oc_config
+		UPDATE onlineconf.oc_config
 		SET value_type = $2,
 		    value = $3,
 		    description = $4,
@@ -182,7 +182,7 @@ func (r *ConfigRepoPostgres) Update(cfg domain.Config) (domain.Config, error) {
 
 func (r *ConfigRepoPostgres) Delete(id int64) (domain.Config, error) {
 	const sqlQuery = `
-		DELETE FROM oc_config
+		DELETE FROM onlineconf.oc_config
 		WHERE id = $1
 		RETURNING id, key, scope, value_type, value, description, created_by, updated_by, created_at, updated_at;
 	`

@@ -71,10 +71,6 @@ def load_dotenv() -> None:
 def main() -> None:
     load_dotenv()
 
-    for key in sorted(os.environ):
-        if key.startswith("DB_"):
-            print(f"{key}={os.environ[key]}", flush=True)
-
     print("Timestamp:", datetime.now().strftime("%d.%m.%Y %H:%M:%S"))
 
     connection_params = {
@@ -83,6 +79,7 @@ def main() -> None:
         "host": os.environ["DB_HOST"],
         "port": os.environ["DB_PORT"],
         "dbname": os.environ["DB_NAME"],
+        "options": f"-c search_path={os.environ.get('DB_SCHEMA', 'order')}",
     }
 
     with psycopg.connect(**connection_params) as connection:

@@ -33,7 +33,7 @@ func (repo *UserRepoPostgres) InsertTx(ctx context.Context, email string, passwo
 		return domain.User{}, fmt.Errorf("'%s': %s", domain.ContextTxKey, domain.ErrContextKey.Error())
 	}
 	row := tx.QueryRow(
-		"INSERT INTO \"user\" (email, password_hash) VALUES ($1, $2) RETURNING id, email, password_hash, created_at, updated_at;",
+		"INSERT INTO auth.\"user\" (email, password_hash) VALUES ($1, $2) RETURNING id, email, password_hash, created_at, updated_at;",
 		email, passwordHash,
 	)
 	user := domain.User{}
@@ -71,7 +71,7 @@ func (repo *UserRepoPostgres) CommitTx(ctx context.Context) {
 
 func (repo *UserRepoPostgres) SelectByEmail(email string) (domain.User, error) {
 	row := repo.db.QueryRow(
-		"SELECT id, email, password_hash, created_at, updated_at FROM \"user\" WHERE email = $1;",
+		"SELECT id, email, password_hash, created_at, updated_at FROM auth.\"user\" WHERE email = $1;",
 		email,
 	)
 	user := domain.User{}
@@ -92,7 +92,7 @@ func (repo *UserRepoPostgres) SelectByEmail(email string) (domain.User, error) {
 }
 
 func (repo *UserRepoPostgres) SelectByUserID(userID int64) (domain.User, error) {
-	row := repo.db.QueryRow("SELECT id, email, password_hash, created_at, updated_at FROM \"user\" WHERE id = $1;", userID)
+	row := repo.db.QueryRow("SELECT id, email, password_hash, created_at, updated_at FROM auth.\"user\" WHERE id = $1;", userID)
 	user := domain.User{}
 
 	if row.Err() != nil {
@@ -114,7 +114,7 @@ func (repo *UserRepoPostgres) UpdateEmailByUserIDTx(ctx context.Context, email s
 	if !ok {
 		return fmt.Errorf("'%s': %s", domain.ContextTxKey, domain.ErrContextKey.Error())
 	}
-	_, err := tx.Exec(`UPDATE "user" SET email = $1 WHERE id = $2`, email, userID)
+	_, err := tx.Exec(`UPDATE auth."user" SET email = $1 WHERE id = $2`, email, userID)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -126,7 +126,7 @@ func (repo *UserRepoPostgres) UpdateEmailByUserIDTx(ctx context.Context, email s
 }
 
 func (repo *UserRepoPostgres) UpdatePasswordByUserID(userID int64, passwordHash string) error {
-	res, err := repo.db.Exec(`UPDATE "user" SET password_hash = $1 WHERE id = $2;`, passwordHash, userID)
+	res, err := repo.db.Exec(`UPDATE auth."user" SET password_hash = $1 WHERE id = $2;`, passwordHash, userID)
 	if err != nil {
 		return err
 	}

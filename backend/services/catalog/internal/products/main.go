@@ -16,6 +16,7 @@ func NewServeMux(productRepo domain.ProductRepo, productReviewRepo domain.Produc
 	mux := http.NewServeMux()
 
 	productUsecase := usecase.NewProductUsecase(productRepo)
+	productUsecase.SetOrderRepo(orderRepo)
 	productReviewUsecase := usecase.NewProductReviewUsecase(productReviewRepo, orderRepo)
 
 	productsHandler := delivery.NewProductsHandler(productRepo, productUsecase, productReviewUsecase, logger)

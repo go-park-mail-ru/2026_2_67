@@ -32,7 +32,7 @@ func NewRedisClient() *redis.Client {
 func NewPostgresClient() *sql.DB {
 	dbSchema := os.Getenv("DB_SCHEMA")
 	if dbSchema == "" {
-		dbSchema = "order,catalog,auth"
+		dbSchema = "order"
 	}
 	connURL := fmt.Sprintf(
 		"postgres://%s:%s@%s:%s/%s?sslmode=disable&search_path=%s",

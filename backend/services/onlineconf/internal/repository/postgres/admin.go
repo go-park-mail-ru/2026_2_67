@@ -18,7 +18,7 @@ func NewAdminRepo(db *sql.DB) *AdminRepoPostgres {
 func (r *AdminRepoPostgres) GetByUserID(userID int64) (domain.Admin, error) {
 	const query = `
 		SELECT user_id, role, created_at
-		FROM oc_admin
+		FROM onlineconf.oc_admin
 		WHERE user_id = $1;
 	`
 

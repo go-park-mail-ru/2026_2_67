@@ -24,7 +24,7 @@ func nullableJSONB(raw json.RawMessage) any {
 
 func (r *HistoryRepoPostgres) Create(entry domain.HistoryEntry) error {
 	const sqlQuery = `
-		INSERT INTO oc_history (entity_type, entity_id, entity_key, scope, action, old_value, new_value, changed_by)
+		INSERT INTO onlineconf.oc_history (entity_type, entity_id, entity_key, scope, action, old_value, new_value, changed_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 	`
 
@@ -49,7 +49,7 @@ func (r *HistoryRepoPostgres) Create(entry domain.HistoryEntry) error {
 func (r *HistoryRepoPostgres) List(entityType string, entityID int64, limit int) ([]domain.HistoryEntry, error) {
 	const sqlQuery = `
 		SELECT id, entity_type, entity_id, entity_key, scope, action, old_value, new_value, changed_by, created_at
-		FROM oc_history
+		FROM onlineconf.oc_history
 		WHERE ($1 = '' OR entity_type = $1)
 		  AND ($2::BIGINT = 0 OR entity_id = $2)
 		ORDER BY created_at DESC, id DESC

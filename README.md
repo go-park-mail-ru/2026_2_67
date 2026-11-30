@@ -20,6 +20,8 @@ docker compose up --build -d
 docker compose --profile tools run --rm media
 ```
 
+Ограничение прав PostgreSQL по сервисам описано в `db/docs/database_isolation.md`. Оно включается отдельно через `DB_ISOLATION_ENABLED=true`; сервис `order` намеренно не переводится на отдельную роль до миграции его кода.
+
 ## Замечание
 
 Приложение ничего не знает о **Docker**, поэтому `.env` стоит создавать таким, что переменные окружения экспортируются в сервис (`./server`).\

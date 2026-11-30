@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"vibe_market/backend/services/catalog/internal/ordersclient"
 	"vibe_market/backend/services/catalog/internal/products/domain"
@@ -71,6 +72,9 @@ func normalizeReviewText(review *string) *string {
 }
 
 func (u *ProductReviewUsecaseImpl) ensureBuyerCanReview(productID, buyerID int64) error {
+	if u.orderRepo == nil {
+		return errors.New("клиент Order для проверки покупки не настроен")
+	}
 	orders, err := u.orderRepo.SelectByProductIDAndBuyerID(productID, buyerID)
 	if err != nil {
 		return err
