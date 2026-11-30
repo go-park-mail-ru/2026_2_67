@@ -134,3 +134,24 @@ Authorization: Bearer $(accessToken)
   ```
 
 Если у заказа нет промокода, поле `promocode` имеет значение "" (пустая строка). Если у пользователя нет заказов, возвращается пустой массив `orders`.
+
+### PATCH /api/v1/orders/{order_id}/status/{status_id}
+
+#### Request
+`HTTP`-заголовок:
+```
+Authorization: Bearer $(accessToken)
+```
+
+#### Response
+- Если `order_id` или `status_id` не существует:
+  - `status_code`: 404
+
+- Если `Authorization` не задан.
+  - `status_code`: 401
+
+- Если `user_id` в accessToken не совпадает с `buyer_id` в `order`:
+  - `status_code`: 403
+
+- Иначе, если всё хорошо:
+  - `status_code`: 200

@@ -19,6 +19,40 @@ func NewOrderRepo(db *sql.DB) *OrderRepoPostgres {
 	return &OrderRepoPostgres{db: db}
 }
 
+func (r *OrderRepoPostgres) SetStatus(ctx context.Context, buyerID, orderID, statusID int64) error {
+	query := `
+		UPDATE "order"
+		SET order_status_id = $2, updated_at = NOW()
+		WHERE id = $1 AND buyer_id = $3 AND EXISTS (SELECT 1 FROM order_status WHERE id = $2);`
+	result, err := r.db.ExecContext(ctx, query, orderID, statusID, buyerID)
+	if err != nil {
+		return fmt.Errorf("update order status: %w", err)
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("get updated order status rows: %w", err)
+	}
+	if rowsAffected > 0 {
+		return nil
+	}
+
+	var exists bool
+	if err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM "order" WHERE id = $1)`, orderID).Scan(&exists); err != nil {
+		return fmt.Errorf("check order existence: %w", err)
+	}
+	if !exists {
+		return domain.ErrOrderNotFound
+	}
+	var ownsOrder bool
+	if err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM "order" WHERE id = $1 AND buyer_id = $2)`, orderID, buyerID).Scan(&ownsOrder); err != nil {
+		return fmt.Errorf("check order ownership: %w", err)
+	}
+	if !ownsOrder {
+		return domain.ErrOrderForbidden
+	}
+	return domain.ErrOrderStatusNotFound
+}
+
 type basketItemInternal struct {
 	ProductID      int64
 	Count          int
