@@ -5,6 +5,11 @@ Backend репозиторий команды 67. Проект Ozon
 
 [ТЫК](http://161.104.105.150)
 
+# Документация
+
+- [Документация Backend API](backend/docs/README.md)
+- [Документация базы данных](db/docs/README.md)
+
 # Сборка в Docker с docker-compose.
 
 ## Настройка окружения
