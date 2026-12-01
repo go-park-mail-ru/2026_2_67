@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"vibe_market/backend/pkg/metrics"
 	onlineconf "vibe_market/backend/services/onlineconf/internal"
 	"vibe_market/backend/services/onlineconf/internal/common"
 	onlineconfRepoPostgres "vibe_market/backend/services/onlineconf/internal/repository/postgres"
@@ -62,8 +63,11 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	mux := onlineconf.NewServeMux(ctx, adminRepo, configRepo, flagRepo, historyRepo, logger, jwtSecret)
-	handler := common.EndpointLogMiddleware(logger)(common.CORSMiddleware(mux))
+	innerMux := onlineconf.NewServeMux(ctx, adminRepo, configRepo, flagRepo, historyRepo, logger, jwtSecret)
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", metrics.Handler())
+	mux.Handle("/", innerMux)
+	handler := common.EndpointLogMiddleware(logger)(metrics.HTTPMiddleware("onlineconf")(common.CORSMiddleware(mux)))
 
 	port := resolvePort()
 	srv := &http.Server{

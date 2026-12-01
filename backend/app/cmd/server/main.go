@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"vibe_market/backend/app/internal/common"
+	"vibe_market/backend/pkg/metrics"
 
 	"github.com/joho/godotenv"
 
@@ -81,7 +82,9 @@ func main() {
 	mainMux.Handle("/api/v1/orders/", orderProxy)
 	mainMux.Handle("/api/v1/pickup_points/", orderProxy)
 
-	handler := common.EndpointLogMiddleware(logger)(common.CORSMiddleware(mainMux))
+	mainMux.Handle("/metrics", metrics.Handler())
+
+	handler := common.EndpointLogMiddleware(logger)(metrics.HTTPMiddleware("app")(common.CORSMiddleware(mainMux)))
 
 	port, err := strconv.ParseUint(os.Getenv("APP_PORT"), 10, 32)
 	if err != nil {

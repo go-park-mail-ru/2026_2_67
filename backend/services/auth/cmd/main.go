@@ -14,6 +14,7 @@ import (
 	"time"
 
 	authContract "vibe_market/backend/contracts/auth"
+	"vibe_market/backend/pkg/metrics"
 	"vibe_market/backend/services/auth/internal/auth"
 	authRepoPostgres "vibe_market/backend/services/auth/internal/auth/repository/postgres"
 	authRepoRedis "vibe_market/backend/services/auth/internal/auth/repository/redis"
@@ -78,7 +79,7 @@ func main() {
 	if err != nil {
 		logger.Fatal("Не удалось открыть Auth gRPC", zap.Error(err))
 	}
-	grpcServer := grpc.NewServer()
+	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(metrics.UnaryServerInterceptor("auth")))
 	authContract.RegisterAuthServiceServer(grpcServer, grpcserver.NewAuthServer([]byte(os.Getenv("JWT_SECRET"))))
 	authContract.RegisterBuyerProfileServiceServer(grpcServer, grpcserver.NewBuyerProfileServer(buyerRepo))
 	authContract.RegisterBuyerServiceServer(grpcServer, grpcserver.NewBuyerServer(buyerRepo))
@@ -91,6 +92,7 @@ func main() {
 	defer grpcServer.Stop()
 
 	mux := http.NewServeMux()
+	mux.Handle("/metrics", metrics.Handler())
 	mux.Handle("/api/v1/auth/", http.StripPrefix("/api/v1/auth", auth.NewServeMux(userRepo, tokenRepo, buyerRepo, logger)))
 	mux.Handle("/api/v1/buyers/", http.StripPrefix("/api/v1/buyers", buyers.NewServeMux(buyerRepo, userRepo, avatarRepo, logger, []byte(os.Getenv("JWT_SECRET")))))
 
@@ -99,7 +101,7 @@ func main() {
 	port := resolvePort()
 	srv := &http.Server{
 		Addr:    fmt.Sprintf(":%d", port),
-		Handler: common.EndpointLogMiddleware(logger)(common.CORSMiddleware(mux)),
+		Handler: common.EndpointLogMiddleware(logger)(metrics.HTTPMiddleware("auth")(common.CORSMiddleware(mux))),
 	}
 
 	go func() {

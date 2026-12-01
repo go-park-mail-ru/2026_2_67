@@ -13,6 +13,7 @@ import (
 	"time"
 
 	authContract "vibe_market/backend/contracts/auth"
+	"vibe_market/backend/pkg/metrics"
 	catalogContract "vibe_market/backend/contracts/catalog"
 	stockContract "vibe_market/backend/contracts/stock"
 	authmiddleware "vibe_market/backend/services/catalog/internal/authmiddleware"
@@ -65,7 +66,7 @@ func main() {
 	if err != nil {
 		logger.Fatal("Не удалось открыть Catalog gRPC", zap.Error(err))
 	}
-	grpcServer := grpc.NewServer()
+	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(metrics.UnaryServerInterceptor("catalog")))
 	catalogContract.RegisterCatalogServiceServer(grpcServer, grpcserver.NewServer(db))
 	stockContract.RegisterStockServiceServer(grpcServer, stock.NewServer(db))
 	go func() {
@@ -106,11 +107,12 @@ func main() {
 	authClient := authmiddleware.NewClient(authContract.NewAuthServiceClient(authConn))
 
 	mux := http.NewServeMux()
+	mux.Handle("/metrics", metrics.Handler())
 	mux.Handle("/api/v1/products/", http.StripPrefix("/api/v1/products", products.NewServeMux(productRepo, reviewRepo, orderRepo, onlineConf, logger, authClient)))
 	mux.Handle("/api/v1/categories/", http.StripPrefix("/api/v1/categories", categories.NewServeMux(categoryRepo, logger)))
 	mux.Handle("/api/v1/sellers/", http.StripPrefix("/api/v1/sellers", sellers.NewServeMux(sellerRepo, logger)))
 
-	srv := &http.Server{Addr: fmt.Sprintf(":%d", resolvePort()), Handler: common.EndpointLogMiddleware(logger)(common.CORSMiddleware(mux))}
+	srv := &http.Server{Addr: fmt.Sprintf(":%d", resolvePort()), Handler: common.EndpointLogMiddleware(logger)(metrics.HTTPMiddleware("catalog")(common.CORSMiddleware(mux)))}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
