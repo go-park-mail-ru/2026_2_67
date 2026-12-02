@@ -93,7 +93,7 @@ func (r *SellerRepoPostgres) Search(params domain.SellerSearchParams) ([]domain.
 		where = " WHERE " + strings.Join(conditions, " AND ")
 	}
 
-	query := `SELECT s.user_id, s.name, s.description, s.avatar_url, s.created_at, s.updated_at
+	query := `SELECT s.user_id, s.name, s.description, s.avatar_url
 		FROM product p
 		JOIN seller s ON p.seller_id = s.user_id
 		JOIN category c ON p.category_id = c.id
@@ -116,8 +116,7 @@ func (r *SellerRepoPostgres) Search(params domain.SellerSearchParams) ([]domain.
 	for rows.Next() {
 		var seller domain.Seller
 
-		err = rows.Scan(&seller.UserID, &seller.Name, &seller.Description, &seller.AvatarURL,
-			&seller.CreatedAt, &seller.UpdatedAt)
+		err = rows.Scan(&seller.UserID, &seller.Name, &seller.Description, &seller.AvatarURL)
 		if err != nil {
 			return []domain.Seller{}, err
 		}
