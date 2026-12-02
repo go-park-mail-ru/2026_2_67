@@ -19,6 +19,9 @@ const categoryQuery = `SELECT c.id, c.category, c.picture_url FROM product p
  WHERE p.available_count > $1 GROUP BY c.id, c.category, c.picture_url`
 const categoryNewQuery = categoryQuery + " ORDER BY c.id DESC"
 const categoryPopularQuery = categoryQuery + " ORDER BY COUNT(p.id) DESC, c.id DESC"
+const categoryTextQuery = `SELECT id, category, picture_url FROM category
+	WHERE fts @@ websearch_to_tsquery('ru', $1) OR category ILIKE '%' || $1 || '%'
+	ORDER BY ts_rank(fts, websearch_to_tsquery('ru', $1)) DESC, id DESC`
 
 func categoryRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{"id", "category", "picture_url"})
@@ -164,5 +167,44 @@ func TestCategorySearchErrors(t *testing.T) {
 				t.Fatalf("Search() = %#v, want non-nil empty slice on error", got)
 			}
 		})
+	}
+}
+
+func TestCategorySearchByQuery(t *testing.T) {
+	repo, mock := newCategoryRepoTest(t)
+	mock.ExpectQuery(categoryTextQuery+" LIMIT $2").WithArgs("books", uint(2)).WillReturnRows(
+		categoryRows().AddRow(4, "Books", "books.jpg")).RowsWillBeClosed()
+
+	got, err := repo.SearchByQuery("books", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	picture := "books.jpg"
+	want := []domain.Category{{ID: 4, Category: "Books", PictureURL: &picture}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("SearchByQuery() = %#v, want %#v", got, want)
+	}
+}
+
+func TestCategorySearchByQueryWithoutLimit(t *testing.T) {
+	repo, mock := newCategoryRepoTest(t)
+	mock.ExpectQuery(categoryTextQuery).WithArgs("food").WillReturnRows(categoryRows()).RowsWillBeClosed()
+
+	got, err := repo.SearchByQuery("food", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, []domain.Category{}) {
+		t.Fatalf("SearchByQuery() = %#v, want empty slice", got)
+	}
+}
+
+func TestCategorySearchByQueryErrors(t *testing.T) {
+	repo, mock := newCategoryRepoTest(t)
+	mock.ExpectQuery(categoryTextQuery).WithArgs("x").WillReturnError(errors.New("query failed"))
+
+	_, err := repo.SearchByQuery("x", 0)
+	if err == nil || !strings.Contains(err.Error(), "search categories by query") {
+		t.Fatalf("error = %v", err)
 	}
 }
