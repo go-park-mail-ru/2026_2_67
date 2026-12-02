@@ -3,7 +3,6 @@ package usecase
 import (
 	"errors"
 	"fmt"
-	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -24,6 +23,13 @@ func (s *productRepoStub) Search(params domain.ProductsSearchParams) (domain.Pro
 	return s.page, s.err
 }
 
+func (s *productRepoStub) SearchByQuery(string, uint) ([]domain.ProductSearchResult, error) {
+	return nil, nil
+}
+func (s *productRepoStub) SelectByID(int64, int64) (domain.ProductByID, error) {
+	return domain.ProductByID{}, nil
+}
+
 var _ domain.ProductRepo = (*productRepoStub)(nil)
 
 func TestProductsPassesSearchParams(t *testing.T) {
@@ -40,9 +46,9 @@ func TestProductsPassesSearchParams(t *testing.T) {
 		{
 			name: "all fields",
 			params: domain.ProductsSearchParams{
-				Category: " Books ", Seller: []string{"Seller B", "Seller A", "Seller B"},
+				Category: []string{" Books "}, Seller: []string{"Seller B", "Seller A", "Seller B"},
 				Query: `50%_\`, Cursor: cursor, Limit: 17, PriceMin: 12.25,
-				PriceMax: &maxPrice, SortBy: domain.SortByPopular,
+				PriceMax: &maxPrice, SortBy: domain.SortByBuyCount,
 			},
 		},
 		{name: "zero values"},
@@ -54,14 +60,26 @@ func TestProductsPassesSearchParams(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &productRepoStub{}
-			if _, err := Products(tt.params, repo); err != nil {
+			want := tt.params
+			if want.SortBy == "" {
+				want.SortBy = domain.SortByNew
+			}
+			if want.Limit == 0 {
+				want.Limit = 20
+			}
+			want.PriceMin *= 100
+			if want.PriceMax != nil {
+				value := *want.PriceMax * 100
+				want.PriceMax = &value
+			}
+			if _, err := NewProductUsecase(repo).Products(tt.params); err != nil {
 				t.Fatalf("Products() error = %v", err)
 			}
 			if repo.calls != 1 {
 				t.Fatalf("Search calls = %d, want 1", repo.calls)
 			}
-			if !reflect.DeepEqual(repo.params, tt.params) {
-				t.Errorf("Search params = %#v, want %#v", repo.params, tt.params)
+			if !reflect.DeepEqual(repo.params, want) {
+				t.Errorf("Search params = %#v, want %#v", repo.params, want)
 			}
 			if repo.params.Cursor != tt.params.Cursor || repo.params.PriceMax != tt.params.PriceMax {
 				t.Error("Search must receive the original cursor and price pointers")
@@ -76,13 +94,13 @@ func TestProductsPricesAndPagePassthrough(t *testing.T) {
 	page := domain.ProductsPage{
 		Products: []domain.Product{
 			{
-				ID: 9, CategoryID: 3, SellerID: 7, Price: 125.5, Discount: 0,
+				ID: 9, CategoryID: 3, SellerID: 7, Price: 12550, Discount: 0,
 				Name: "zero discount", Description: &description, AvailableCount: 11,
 				CreatedAt: createdAt, UpdatedAt: createdAt.Add(time.Hour),
 			},
 			{ID: 2, Price: 200, Discount: 25, Name: "partial discount"},
-			{ID: 8, Price: 99.99, Discount: 100, Name: "full discount"},
-			{ID: 1, Price: 19.99, Discount: 33, Name: "fractional result"},
+			{ID: 8, Price: 9999, Discount: 100, Name: "full discount"},
+			{ID: 1, Price: 1999, Discount: 33, Name: "fractional result"},
 		},
 		PictureURLs:  [][]string{{"nine-1.jpg", "nine-2.jpg"}, nil, {}, {"one.jpg"}},
 		Ratings:      []float64{4.75, 0, 3.25, 5},
@@ -90,7 +108,7 @@ func TestProductsPricesAndPagePassthrough(t *testing.T) {
 		NextCursor:   &domain.Cursor{CreatedAt: createdAt, ID: 1, Rating: 5},
 	}
 	repo := &productRepoStub{page: page}
-	got, err := Products(domain.ProductsSearchParams{}, repo)
+	got, err := NewProductUsecase(repo).Products(domain.ProductsSearchParams{})
 	if err != nil {
 		t.Fatalf("Products() error = %v", err)
 	}
@@ -100,13 +118,13 @@ func TestProductsPricesAndPagePassthrough(t *testing.T) {
 	if !reflect.DeepEqual(got.Products, page.Products) {
 		t.Errorf("Products = %#v, want unchanged products in repository order %#v", got.Products, page.Products)
 	}
-	wantPrices := []float64{125.5, 150, 0, 13.3933}
+	wantPrices := []int{12550, 150, 0, 1339}
 	if len(got.PricesResult) != len(wantPrices) {
 		t.Fatalf("PricesResult length = %d, want %d", len(got.PricesResult), len(wantPrices))
 	}
 	for i, want := range wantPrices {
-		if actual := got.PricesResult[i]; math.IsNaN(actual) || math.IsInf(actual, 0) || math.Abs(actual-want) > 1e-9 {
-			t.Errorf("PricesResult[%d] = %.15g, want %.15g (tolerance 1e-9)", i, actual, want)
+		if actual := got.PricesResult[i]; actual != want {
+			t.Errorf("PricesResult[%d] = %d, want %d", i, actual, want)
 		}
 	}
 	if !reflect.DeepEqual(got.PictureURLs, page.PictureURLs) {
@@ -148,7 +166,7 @@ func TestProductsEmptyPages(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &productRepoStub{page: tt.page}
-			got, err := Products(domain.ProductsSearchParams{}, repo)
+			got, err := NewProductUsecase(repo).Products(domain.ProductsSearchParams{})
 			if err != nil {
 				t.Fatalf("Products() error = %v", err)
 			}
@@ -156,7 +174,7 @@ func TestProductsEmptyPages(t *testing.T) {
 				t.Fatalf("Search calls = %d, want 1", repo.calls)
 			}
 			want := ProductsOutDTO{
-				Products: tt.page.Products, PricesResult: []float64{},
+				Products: tt.page.Products, PricesResult: []int{},
 				PictureURLs: tt.page.PictureURLs, Ratings: tt.page.Ratings,
 				ReviewCounts: tt.page.ReviewCounts, NextCursor: tt.page.NextCursor,
 			}
@@ -195,7 +213,7 @@ func TestProductsRepositoryErrorsDiscardPartialData(t *testing.T) {
 						ReviewCounts: []uint{3}, NextCursor: &domain.Cursor{ID: 1},
 					},
 				}
-				got, err := Products(domain.ProductsSearchParams{}, repo)
+				got, err := NewProductUsecase(repo).Products(domain.ProductsSearchParams{})
 				if repo.calls != 1 {
 					t.Fatalf("Search calls = %d, want 1", repo.calls)
 				}

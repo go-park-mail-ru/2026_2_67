@@ -50,7 +50,7 @@ func (s *productReviewUsecaseStub) PatchProductReview(dto usecase.PatchProductRe
 }
 
 func newTestGetReviewsHandler(stub *productReviewUsecaseStub) http.Handler {
-	h := NewProductsHandler(nil, nil, stub, zap.NewNop(), nil)
+	h := NewProductsHandler(nil, nil, stub, zap.NewNop())
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /products/{id}/reviews", h.GetProductReviews)
 	mux.HandleFunc("GET /products/{product_id}/reviews/{buyer_id}", h.GetProductReview)

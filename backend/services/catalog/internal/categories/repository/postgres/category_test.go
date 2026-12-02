@@ -12,10 +12,13 @@ import (
 	"vibe_market/backend/services/catalog/internal/categories/domain"
 )
 
-const categoryNewQuery = "SELECT id, category, picture_url FROM category ORDER BY id DESC"
-
-const categoryPopularQuery = `SELECT c.id, c.category, c.picture_url FROM category c LEFT JOIN product p ON p.category_id = c.id
-	GROUP BY c.id, c.category, c.picture_url ORDER BY COUNT(p.id) DESC, c.id DESC`
+const categoryQuery = `SELECT c.id, c.category, c.picture_url FROM product p
+ JOIN category c ON p.category_id = c.id JOIN seller s ON p.seller_id = s.user_id
+ LEFT JOIN LATERAL ( SELECT COALESCE(AVG(pr.rating), 0)::double precision AS rating
+ FROM product_review pr WHERE pr.product_id = p.id ) reviews ON true
+ WHERE p.available_count > $1 GROUP BY c.id, c.category, c.picture_url`
+const categoryNewQuery = categoryQuery + " ORDER BY c.id DESC"
+const categoryPopularQuery = categoryQuery + " ORDER BY COUNT(p.id) DESC, c.id DESC"
 
 func categoryRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{"id", "category", "picture_url"})
@@ -44,27 +47,20 @@ func TestCategorySearchSQL(t *testing.T) {
 		args   []driver.Value
 	}{
 		{
-			name: "default without limit", query: categoryNewQuery + ";",
-		},
-		{
-			name: "default with limit", params: domain.CategoriesSearchParams{Limit: 7},
-			query: categoryNewQuery + " LIMIT $1;", args: []driver.Value{7},
-		},
-		{
 			name: "new without limit", params: domain.CategoriesSearchParams{SortBy: domain.SortByNew},
-			query: categoryNewQuery + ";",
+			query: categoryNewQuery + ";", args: []driver.Value{0},
 		},
 		{
 			name: "new with limit", params: domain.CategoriesSearchParams{SortBy: domain.SortByNew, Limit: 3},
-			query: categoryNewQuery + " LIMIT $1;", args: []driver.Value{3},
+			query: categoryNewQuery + " LIMIT $2;", args: []driver.Value{0, 3},
 		},
 		{
 			name: "popular without limit", params: domain.CategoriesSearchParams{SortBy: domain.SortByPopular},
-			query: categoryPopularQuery + " ;",
+			query: categoryPopularQuery + ";", args: []driver.Value{0},
 		},
 		{
 			name: "popular with limit", params: domain.CategoriesSearchParams{SortBy: domain.SortByPopular, Limit: 5},
-			query: categoryPopularQuery + " LIMIT $1;", args: []driver.Value{5},
+			query: categoryPopularQuery + " LIMIT $2;", args: []driver.Value{0, 5},
 		},
 	}
 	for _, tt := range tests {
@@ -103,10 +99,10 @@ func TestCategorySearchMapping(t *testing.T) {
 		AddRow(19, "Books", picture).
 		AddRow(7, "Clothes", nil).
 		AddRow(3, "Food", empty)
-	mock.ExpectQuery(categoryNewQuery + ";").WithArgs().
+	mock.ExpectQuery(categoryNewQuery + ";").WithArgs(0).
 		WillReturnRows(rows).RowsWillBeClosed()
 
-	got, err := repo.Search(domain.CategoriesSearchParams{})
+	got, err := repo.Search(domain.CategoriesSearchParams{SortBy: domain.SortByNew})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,14 +143,14 @@ func TestCategorySearchErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo, mock := newCategoryRepoTest(t)
-			expectation := mock.ExpectQuery(categoryNewQuery + ";").WithArgs()
+			expectation := mock.ExpectQuery(categoryNewQuery + ";").WithArgs(0)
 			if tt.queryErr != nil {
 				expectation.WillReturnError(tt.queryErr)
 			} else {
 				expectation.WillReturnRows(tt.rows).RowsWillBeClosed()
 			}
 
-			got, err := repo.Search(domain.CategoriesSearchParams{})
+			got, err := repo.Search(domain.CategoriesSearchParams{SortBy: domain.SortByNew})
 			if err == nil {
 				t.Fatal("Search() returned no error")
 			}

@@ -43,7 +43,7 @@ func TestPickupPoints(t *testing.T) {
 				}
 				return tt.points, tt.err
 			}}
-			got, err := usecase.PickupPoints(ctx, repo)
+			got, err := usecase.NewPickupPointUsecase(repo).PickupPoints(ctx)
 			if err != tt.err {
 				t.Fatalf("error = %v, want %v", err, tt.err)
 			}

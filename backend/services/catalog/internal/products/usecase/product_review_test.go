@@ -10,7 +10,6 @@ import (
 )
 
 type reviewOrderRepo struct {
-	ordersDomain.OrderRepo
 	err    error
 	orders []ordersDomain.Order
 }
@@ -47,7 +46,7 @@ func (r *reviewRepoStub) Update(_ context.Context, pr domain.ProductReview) (dom
 func TestProductReviewPostUsesOrderRepository(t *testing.T) {
 	wantErr := errors.New("order lookup failed")
 	u := NewProductReviewUsecase(nil, reviewOrderRepo{err: wantErr})
-	_, err := u.Post(domain.PostProductReviewInDTO{ProductID: 12, BuyerID: 34})
+	_, err := u.PostProductReview(PostProductReviewInDTO{ProductID: 12, BuyerID: 34})
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("got error %v, want %v", err, wantErr)
 	}
@@ -68,14 +67,14 @@ func TestProductReviewPost(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &reviewRepoStub{}
 			u := NewProductReviewUsecase(repo, reviewOrderRepo{orders: tt.orders})
-			_, err := u.Post(domain.PostProductReviewInDTO{ProductID: 12, BuyerID: 34, Review: &reviewText, Rating: 5})
+			_, err := u.PostProductReview(PostProductReviewInDTO{ProductID: 12, BuyerID: 34, Review: &reviewText, Rating: 5})
 			if !tt.insert {
 				if !errors.Is(err, ordersDomain.ErrOrdersNotFound) || len(repo.reviews) != 0 {
 					t.Fatalf("err=%v, reviews=%+v", err, repo.reviews)
 				}
 				return
 			}
-			if err != nil || len(repo.reviews) != 1 || repo.reviews[0].Rating != 5 || repo.reviews[0].BuyerID != 34 || repo.reviews[0].ProductID != 12 || repo.reviews[0].Review != &reviewText {
+			if err != nil || len(repo.reviews) != 1 || repo.reviews[0].Rating != 5 || repo.reviews[0].BuyerID != 34 || repo.reviews[0].ProductID != 12 || repo.reviews[0].Review == nil || *repo.reviews[0].Review != reviewText {
 				t.Fatalf("err=%v, reviews=%+v", err, repo.reviews)
 			}
 		})

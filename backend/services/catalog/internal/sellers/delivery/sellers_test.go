@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 	"vibe_market/backend/services/catalog/internal/sellers/domain"
+	"vibe_market/backend/services/catalog/internal/sellers/usecase"
 
 	"go.uber.org/zap"
 )
@@ -26,6 +27,8 @@ func (s *sellerRepoStub) Search(params domain.SellerSearchParams) ([]domain.Sell
 	return s.sellers, s.err
 }
 
+func (s *sellerRepoStub) SearchByQuery(string, uint) ([]domain.Seller, error) { return nil, nil }
+
 func TestSellersFilters(t *testing.T) {
 	maxPrice := 99.75
 	zero := 0.0
@@ -38,13 +41,13 @@ func TestSellersFilters(t *testing.T) {
 			name:  "all filters",
 			query: "?limit=25&offset=10&category=home+goods&query=Alice+%26+Bob&priceMin=12.5&priceMax=99.75",
 			want: domain.SellerSearchParams{
-				Limit: 25, Offset: 10, Category: "home goods", Query: "Alice & Bob",
+				Limit: 25, Offset: 10, Category: []string{"home goods"}, Query: "Alice & Bob",
 				PriceMin: 12.5, PriceMax: &maxPrice,
 			},
 		},
 		{name: "defaults"},
-		{name: "empty values", query: "?limit=&offset=&category=&query=&priceMin=&priceMax="},
-		{name: "invalid numbers", query: "?limit=no&offset=no&priceMin=no&priceMax=no&category=books&query=test", want: domain.SellerSearchParams{Category: "books", Query: "test"}},
+		{name: "empty values", query: "?limit=&offset=&category=&query=&priceMin=&priceMax=", want: domain.SellerSearchParams{Category: []string{""}}},
+		{name: "invalid numbers", query: "?limit=no&offset=no&priceMin=no&priceMax=no&category=books&query=test", want: domain.SellerSearchParams{Category: []string{"books"}, Query: "test"}},
 		{name: "negative unsigned numbers", query: "?limit=-1&offset=-2"},
 		{name: "fractional unsigned numbers", query: "?limit=1.5&offset=2.5"},
 		{name: "overflow", query: "?limit=4294967296&offset=4294967296&priceMin=1e999&priceMax=1e999"},
@@ -55,7 +58,15 @@ func TestSellersFilters(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &sellerRepoStub{}
 			w := httptest.NewRecorder()
-			NewSellersHandler(repo, zap.NewNop()).Sellers(w, httptest.NewRequest(http.MethodGet, "/sellers"+tt.query, nil))
+			NewSellersHandler(repo, usecase.NewSellerUsecase(repo), zap.NewNop()).Sellers(w, httptest.NewRequest(http.MethodGet, "/sellers"+tt.query, nil))
+			if tt.want.Limit == 0 {
+				tt.want.Limit = 10
+			}
+			tt.want.PriceMin *= 100
+			if tt.want.PriceMax != nil {
+				value := *tt.want.PriceMax * 100
+				tt.want.PriceMax = &value
+			}
 			if w.Code != http.StatusOK {
 				t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
 			}
@@ -82,7 +93,7 @@ func TestSellersResponse(t *testing.T) {
 				{UserID: 42, Name: "Alice", Description: &description, AvatarURL: &avatar, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0)},
 				{UserID: 7, Name: "Bob"},
 			},
-			want: `{"sellers":[{"id":42,"name":"Alice"},{"id":7,"name":"Bob"}]}`,
+			want: `{"sellers":[{"id":42,"name":"Alice","avatarUrl":"avatar.png"},{"id":7,"name":"Bob","avatarUrl":""}]}`,
 		},
 		{name: "nil result", want: `{"sellers":[]}`},
 		{name: "empty result", sellers: []domain.Seller{}, want: `{"sellers":[]}`},
@@ -90,7 +101,7 @@ func TestSellersResponse(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &sellerRepoStub{sellers: tt.sellers}
 			w := httptest.NewRecorder()
-			NewSellersHandler(repo, zap.NewNop()).Sellers(w, httptest.NewRequest(http.MethodGet, "/sellers", nil))
+			NewSellersHandler(repo, usecase.NewSellerUsecase(repo), zap.NewNop()).Sellers(w, httptest.NewRequest(http.MethodGet, "/sellers", nil))
 			if w.Code != http.StatusOK {
 				t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
 			}
@@ -117,7 +128,7 @@ func TestSellersRepoError(t *testing.T) {
 		err:     errors.New("private repository failure"),
 	}
 	w := httptest.NewRecorder()
-	NewSellersHandler(repo, zap.NewNop()).Sellers(w, httptest.NewRequest(http.MethodGet, "/sellers", nil))
+	NewSellersHandler(repo, usecase.NewSellerUsecase(repo), zap.NewNop()).Sellers(w, httptest.NewRequest(http.MethodGet, "/sellers", nil))
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want %d", w.Code, http.StatusInternalServerError)
 	}
