@@ -11,7 +11,12 @@ echo_env_var() {
 }
 
 ROOT_DIR=$(realpath "$(dirname "$0")/../../")
-MIGRATIONS_DIR="$ROOT_DIR/db/migrations"
+MIGRATIONS_DIRS=(
+  "$ROOT_DIR/backend/services/auth/migrations"
+  "$ROOT_DIR/backend/services/catalog/migrations"
+  "$ROOT_DIR/backend/services/order/migrations"
+  "$ROOT_DIR/backend/services/onlineconf/migrations"
+)
 
 set -a
 source "$ROOT_DIR/.env"
@@ -25,11 +30,11 @@ if ! echo_env_var "DB_USER" "$DB_USER"; then
   exit 1
 fi
 
-cd "$MIGRATIONS_DIR" || exit 1
-
-for f in $(find . -type f -name "*.up.sql" | sort); do
-  echo "Migrate: $f"
-  if ! sudo -u "$DB_USER" psql -d "$DB_NAME" -f "$f"; then
-    echo "Error" >&2
-  fi
+for migrations_dir in "${MIGRATIONS_DIRS[@]}"; do
+  for f in $(find "$migrations_dir" -maxdepth 1 -type f -name "*.up.sql" | sort); do
+    echo "Migrate: $f"
+    if ! sudo -u "$DB_USER" psql -d "$DB_NAME" -f "$f"; then
+      echo "Error" >&2
+    fi
+  done
 done

@@ -1,0 +1,3 @@
+DROP TABLE IF EXISTS pickup_point, buyer, "user" CASCADE;
+DROP EXTENSION IF EXISTS earthdistance;
+DROP EXTENSION IF EXISTS cube;

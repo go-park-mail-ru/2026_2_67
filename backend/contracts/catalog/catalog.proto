@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package vibe.market.catalog.v1;
+
+option go_package = "vibe_market/backend/contracts/catalog";
+
+service CatalogService {
+  rpc GetProducts(GetProductsRequest) returns (GetProductsResponse);
+  rpc GetPromocode(GetPromocodeRequest) returns (GetPromocodeResponse);
+  rpc GetPromocodes(GetPromocodesRequest) returns (GetPromocodesResponse);
+}
+
+message Product {
+  int64 id = 1;
+  string name = 2;
+  string description = 3;
+  int64 category_id = 4;
+  string category_name = 5;
+  int64 seller_id = 6;
+  string seller_name = 7;
+  optional string seller_avatar_url = 8;
+  repeated string picture_urls = 9;
+  int32 available_count = 10;
+  int32 price = 11;
+  int32 discount = 12;
+}
+message Promocode {
+  int64 id = 1;
+  string code = 2;
+  optional int64 available_category_id = 3;
+  int32 discount = 4;
+  string start_datetime = 5;
+  string end_datetime = 6;
+}
+message GetProductsRequest { repeated int64 product_ids = 1; }
+message GetProductsResponse { repeated Product products = 1; }
+message GetPromocodeRequest { string code = 1; }
+message GetPromocodeResponse { Promocode promocode = 1; }
+message GetPromocodesRequest { repeated int64 promocode_ids = 1; }
+message GetPromocodesResponse { repeated Promocode promocodes = 1; }

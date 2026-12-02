@@ -17,6 +17,7 @@
   {
     "name": String,
     "surname": String,
+    "patronymic": String,
     "telephone": String,
     "email": String,
     "birthDate": String,
@@ -32,11 +33,13 @@
 ```
 Authorization: Bearer $(accessToken)
 ```
-`Body`:
+
+`Form`, `enctype` = `multipart/form-data`:
 ```json
 {
   "name": String,
   "surname": String,
+  "patronymic": String,
   "telephone": String,
   "email": String,
   "birthDate": String,
@@ -44,19 +47,21 @@ Authorization: Bearer $(accessToken)
   "avatar": Picture
 }
 ```
-**Надо** утвердить как происходит отправка `avatar`.
-**Может** стоит разложить на несколько других?
-**Подразумевается**, что отправленное `Body` будет полностью изменять существующее.
+**Подразумевается**, что отправленный `Form` будет полностью изменять существующее.
+Если `avatar` пустой, то `avatar` на сервере остаётся таким же.
 
 #### Response
 
-- Если `Body` имеет неверный формат или не указан `Authorization`:
+- Если `Body` имеет неверный формат:
   - `status_code`: 400
 
 - Если покупатель с `id` не существует:
   - `status_code`: 404
 
-- Если `id` из `accessToken` не соответствует или `accessToken` неверен:
+- `accessToken` неверен:
+  - `status_code`: 401
+
+- Если `id` не соответствует из `accessToken`:
   - `status_code`: 403
 
 - Если изменённые поля невалидны:
@@ -66,6 +71,7 @@ Authorization: Bearer $(accessToken)
   {
     "nameErrMessage": String,
     "surnameErrMessage": String,
+    "patronymicErrMessage": String,
     "telephoneErrMessage": String,
     "emailErrMessage": String,
     "birthDateErrMessage": String,
@@ -81,6 +87,7 @@ Authorization: Bearer $(accessToken)
   {
     "name": String,
     "surname": String,
+    "patronymic": String,
     "telephone": String,
     "email": String,
     "birthDate": String,

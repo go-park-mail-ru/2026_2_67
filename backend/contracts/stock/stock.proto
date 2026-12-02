@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package vibe.market.stock.v1;
+
+option go_package = "vibe_market/backend/contracts/stock";
+
+service StockService {
+  rpc Reserve(ReserveRequest) returns (ReserveResponse);
+  rpc Commit(OperationRequest) returns (OperationResponse);
+  rpc Cancel(OperationRequest) returns (OperationResponse);
+  rpc Status(OperationRequest) returns (OperationResponse);
+}
+
+message ReserveRequest {
+  string operation_id = 1;
+  repeated ReserveItem items = 2;
+}
+message ReserveItem { int64 product_id = 1; int64 quantity = 2; }
+message OperationRequest { string operation_id = 1; }
+message ProductSnapshot {
+  int64 product_id = 1;
+  int64 category_id = 2;
+  int64 seller_id = 3;
+  int64 price = 4;
+  int64 discount = 5;
+  string name = 6;
+  string description = 7;
+  int64 available_count_before = 8;
+  string category = 9;
+  string seller_name = 10;
+  repeated string picture_urls = 11;
+  int64 quantity = 12;
+}
+message ReserveResponse { string status = 1; repeated ProductSnapshot items = 2; }
+message OperationResponse { string status = 1; repeated ProductSnapshot items = 2; }

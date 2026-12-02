@@ -16,11 +16,11 @@ Authorization: Bearer $(accessToken)
 ```
 
 #### Response
-- Если указан неверный формат `Body` или не указан `Authorization`:
+- Если указан неверный формат `Body`:
   - `status_code`: 400
 
 - Если `accessToken` не валиден:
-  - `status_code`: 403
+  - `status_code`: 401
 
 - Если неверные данные в `Body`:
   - `status_code`: 422
@@ -59,22 +59,32 @@ Authorization: Bearer $(accessToken)
    }
    ```
 
-### GET /api/v1/orders
+### GET /api/v1/orders[?filterParams=...]
 
-Возвращает все заказы авторизованного пользователя. Заказы отсортированы от новых к старым.
+Возвращает все заказы авторизованного пользователя.
 
 #### Request
+
+`filterParams` включает в себя параметры:
+- `status` = `String` - статус заказов.
+- `sortBy` = `enum(desc-date, asc-date)`:
+  - `desc-date`: сортирует заказы по убыванию даты создания заказов.
+  - `asc-date`: сортирует заказы по возрастанию даты созданию заказов.
+  - по умолчанию `desc-date`
+- `limit` = `Int` - количество заказов.
+- `cursor` = `String` - курсор для скролинга, т.е. информация о последнем полученном заказе.
+
+Если аргументы не указаны, то возвращаются `sortBy` = `desc-date` и `limit` = `BackendDefaultLimit`.
+Аргументы соединяются через логический **И**.
+
 `HTTP`-заголовок:
 ```
 Authorization: Bearer $(accessToken)
 ```
 
 #### Response
-- Если не указан `Authorization`:
-  - `status_code`: 400
-
 - Если `accessToken` не валиден:
-  - `status_code`: 403
+  - `status_code`: 401
 
 - Если все успешно:
   - `status_code`: 200
@@ -84,7 +94,6 @@ Authorization: Bearer $(accessToken)
     "orders": [
       {
         "id": Int,
-        "number": Int,
         "status": String,
 
         "createdAt": String,
@@ -102,7 +111,7 @@ Authorization: Bearer $(accessToken)
 
         "products": [
           {
-           "productId": Int,
+            "id": Int,
             "name": String,
             "description": String,
             "category": String,
@@ -119,8 +128,9 @@ Authorization: Bearer $(accessToken)
         "totalCount": Int,
         "totalPrice": Float
       }
-    ]
+    ],
+    "nextCursor": String
   }
   ```
 
-Если у заказа нет промокода, поле `promocode` имеет значение `null`. Если у пользователя нет заказов, возвращается пустой массив `orders`.
+Если у заказа нет промокода, поле `promocode` имеет значение "" (пустая строка). Если у пользователя нет заказов, возвращается пустой массив `orders`.
