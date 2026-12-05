@@ -126,6 +126,7 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 
 	conditions := make([]string, 0, 8)
 	args := make([]any, 0, 10)
+	queryArgPosition := 0
 	addCondition := func(condition string, value any) {
 		args = append(args, value)
 		conditions = append(conditions, fmt.Sprintf(condition, len(args)))
@@ -147,10 +148,9 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 		conditions = append(conditions, "LOWER(s.name) IN ("+strings.Join(placeholders, ", ")+")")
 	}
 	if params.Query != "" {
-		// LIKE-метасимволы пользовательского ввода должны искаться буквально.
-		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(params.Query)
-		args = append(args, params.Query, "%"+escaped+"%")
-		conditions = append(conditions, fmt.Sprintf("(p.fts @@ websearch_to_tsquery('ru', $%d) OR p.name ILIKE $%d ESCAPE E'\\\\')", len(args)-1, len(args)))
+		args = append(args, params.Query, "%"+params.Query+"%")
+		queryArgPosition = len(args) - 1
+		conditions = append(conditions, fmt.Sprintf("(p.fts @@ websearch_to_tsquery('ru', $%d) OR p.name ILIKE $%d)", len(args)-1, len(args)))
 	}
 	addCondition("p.price::BIGINT * (100 - p.discount) / 100 >= $%d", params.PriceMin)
 	if params.PriceMax != nil {
@@ -195,7 +195,7 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 			return domain.ProductsPage{}, err
 		}
 		if sales == nil {
-			return domain.ProductsPage{}, errors.New("Order вернул пустой ответ статистики продаж")
+			return domain.ProductsPage{}, errors.New("order вернул пустой ответ статистики продаж")
 		}
 		if sales.Sales == nil {
 			sales.Sales = []orderContract.ProductSales{}
@@ -228,7 +228,11 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 		WHERE ` + strings.Join(conditions, " AND ")
 	args = append(args, params.Limit+1)
 
-	query += " ORDER BY " + sortingBySortBy(params.SortBy)
+	if len(params.Query) != 0 {
+		query += fmt.Sprintf(" ORDER BY ts_rank(p.fts, websearch_to_tsquery('ru', $%d)) DESC, ", queryArgPosition) + sortingBySortBy(params.SortBy)
+	} else {
+		query += " ORDER BY " + sortingBySortBy(params.SortBy)
+	}
 	query += fmt.Sprintf(" LIMIT $%d", len(args))
 
 	rows, err := r.db.Query(query, args...)

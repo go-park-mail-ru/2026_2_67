@@ -1,8 +1,8 @@
-FROM postgres:16
+FROM postgres:18
 
 RUN apt-get update && apt-get install -y --no-install-recommends hunspell-ru \
     && rm -rf /var/lib/apt/lists/*
 
-RUN cp /usr/share/hunspell/ru_RU.aff /usr/share/postgresql/16/tsearch_data/ru_RU.affix \
-    && cp /usr/share/hunspell/ru_RU.dic /usr/share/postgresql/16/tsearch_data/ru_RU.dict \
-    && chown postgres:postgres /usr/share/postgresql/16/tsearch_data/ru_RU.*
+RUN cp /usr/share/hunspell/ru_RU.aff /usr/share/postgresql/18/tsearch_data/ru_RU.affix \
+    && cp /usr/share/hunspell/ru_RU.dic /usr/share/postgresql/18/tsearch_data/ru_RU.dict \
+    && chown postgres:postgres /usr/share/postgresql/18/tsearch_data/ru_RU.*
