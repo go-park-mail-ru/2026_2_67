@@ -80,7 +80,7 @@ func addLastViewedProductByCursor(cursor domain.Cursor, sortBy domain.SortByType
 		conditions = append(conditions, fmt.Sprintf("(reviews.rating, p.id) < ($%d, $%d)", len(args)-1, len(args)))
 	case domain.SortByAscRating:
 		args = append(args, cursor.Rating, cursor.ID)
-		conditions = append(conditions, fmt.Sprintf("(reviews.rating, p.id) > ($%d, $%d)", len(args)-1, len(args)))
+		conditions = append(conditions, fmt.Sprintf("(reviews.rating > $%d OR (reviews.rating = $%d AND p.id < $%d))", len(args)-1, len(args)-1, len(args)))
 	}
 	return args, conditions
 }
@@ -180,7 +180,14 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 	}
 
 	if hasCursor {
+		conditionCount := len(conditions)
 		args, conditions = addLastViewedProductByCursor(*params.Cursor, params.SortBy, args, conditions)
+		if params.Query != "" {
+			args = append(args, params.Cursor.ID)
+			score := fmt.Sprintf("((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($%d, 'product_search_bm25_idx')) + 0", queryArgPosition)
+			cursorScore := fmt.Sprintf("(SELECT ((coalesce(cursor_product.name, '') || ' ' || coalesce(cursor_product.description, '')) <@> to_bm25query($%d, 'product_search_bm25_idx')) + 0 FROM product cursor_product WHERE cursor_product.id = $%d)", queryArgPosition, len(args))
+			conditions[conditionCount] = fmt.Sprintf("(%s > %s OR (%s = %s AND %s))", score, cursorScore, score, cursorScore, conditions[conditionCount])
+		}
 	}
 	buyCountColumn := ""
 	productSource := "product p"
@@ -229,7 +236,7 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 	args = append(args, params.Limit+1)
 
 	if len(params.Query) != 0 {
-		query += fmt.Sprintf(" ORDER BY ts_rank(p.fts, websearch_to_tsquery('ru', $%d)) DESC, ", queryArgPosition) + sortingBySortBy(params.SortBy)
+		query += fmt.Sprintf(" ORDER BY ((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($%d, 'product_search_bm25_idx')) + 0, ", queryArgPosition) + sortingBySortBy(params.SortBy)
 	} else {
 		query += " ORDER BY " + sortingBySortBy(params.SortBy)
 	}
@@ -286,7 +293,7 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 			page.BuyCounts = append(page.BuyCounts, buyCount)
 		} else {
 			lastProduct := page.Products[len(page.Products)-1]
-			page.NextCursor = &domain.Cursor{ID: lastProduct.ID}
+			page.NextCursor = &domain.Cursor{ID: lastProduct.ID, SortBy: params.SortBy, Query: params.Query}
 			switch params.SortBy {
 			case domain.SortByNew:
 				page.NextCursor.CreatedAt = lastProduct.CreatedAt
