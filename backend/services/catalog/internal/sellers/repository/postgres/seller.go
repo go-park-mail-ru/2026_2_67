@@ -23,7 +23,7 @@ func (r *SellerRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.S
 	FROM seller s, q
 	WHERE s.fts @@ q.query
    		OR s.name ILIKE '%' || $1 || '%'
-	ORDER BY ts_rank(s.fts, q.query) DESC, s.user_id DESC`
+	ORDER BY ((coalesce(s.name, '') || ' ' || coalesce(s.description, '')) <@> to_bm25query($1, 'seller_search_bm25_idx')) + 0, s.user_id DESC`
 	args := []any{query}
 	if limit != 0 {
 		queryText += " LIMIT $2"

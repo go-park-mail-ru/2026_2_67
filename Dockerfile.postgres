@@ -1,8 +1,19 @@
 FROM postgres:18
 
-RUN apt-get update && apt-get install -y --no-install-recommends hunspell-ru \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    ca-certificates \
+    git \
+    hunspell-ru \
+    postgresql-server-dev-18 \
     && rm -rf /var/lib/apt/lists/*
+
+RUN git clone --branch v1.6.0 --depth 1 https://github.com/timescale/pg_textsearch.git /tmp/pg_textsearch \
+    && make -C /tmp/pg_textsearch install \
+    && rm -rf /tmp/pg_textsearch
 
 RUN cp /usr/share/hunspell/ru_RU.aff /usr/share/postgresql/18/tsearch_data/ru_RU.affix \
     && cp /usr/share/hunspell/ru_RU.dic /usr/share/postgresql/18/tsearch_data/ru_RU.dict \
     && chown postgres:postgres /usr/share/postgresql/18/tsearch_data/ru_RU.*
+
+CMD ["postgres", "-c", "shared_preload_libraries=pg_textsearch"]

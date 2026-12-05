@@ -129,7 +129,7 @@ func (repo *CategoryRepoPostgres) SearchByQuery(query string, limit uint) ([]dom
 		SELECT id, category, picture_url
 		FROM category
 		WHERE fts @@ websearch_to_tsquery('ru', $1) OR category ILIKE '%' || $1 || '%'
-		ORDER BY ts_rank(fts, websearch_to_tsquery('ru', $1)) DESC, id DESC`
+		ORDER BY (category <@> to_bm25query($1, 'category_search_bm25_idx')) + 0, id DESC`
 	args := []any{query}
 	if limit != 0 {
 		queryText += " LIMIT $2"

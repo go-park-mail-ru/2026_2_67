@@ -39,7 +39,7 @@ func (r *ProductRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.
 		CROSS JOIN search_query sq
 		WHERE (p.fts @@ sq.query OR p.name ILIKE '%' || $1 || '%')
 			AND p.available_count > 0
-		ORDER BY ts_rank(p.fts, sq.query) DESC, p.id DESC
+		ORDER BY ((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($1, 'product_search_bm25_idx')) + 0, p.id DESC
 		LIMIT $2;
 		`, query, limit)
 	if err != nil {

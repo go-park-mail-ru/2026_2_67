@@ -21,7 +21,7 @@ const categoryNewQuery = categoryQuery + " ORDER BY c.id DESC"
 const categoryPopularQuery = categoryQuery + " ORDER BY COUNT(p.id) DESC, c.id DESC"
 const categoryTextQuery = `SELECT id, category, picture_url FROM category
 	WHERE fts @@ websearch_to_tsquery('ru', $1) OR category ILIKE '%' || $1 || '%'
-	ORDER BY ts_rank(fts, websearch_to_tsquery('ru', $1)) DESC, id DESC`
+		ORDER BY (category <@> to_bm25query($1, 'category_search_bm25_idx')) + 0, id DESC`
 
 func categoryRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{"id", "category", "picture_url"})
