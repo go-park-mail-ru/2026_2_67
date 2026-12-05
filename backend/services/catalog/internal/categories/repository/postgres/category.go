@@ -85,6 +85,8 @@ func (repo *CategoryRepoPostgres) Search(params domain.CategoriesSearchParams) (
 			` GROUP BY c.id, c.category, c.picture_url`
 		if params.SortBy == domain.SortByPopular {
 			query += " ORDER BY COUNT(p.id) DESC, c.id DESC"
+		} else if params.Query != "" {
+			query += ` ORDER BY MIN(((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($1, 'product_search_bm25_idx')) + 0), c.id DESC`
 		} else {
 			query += " ORDER BY c.id DESC"
 		}

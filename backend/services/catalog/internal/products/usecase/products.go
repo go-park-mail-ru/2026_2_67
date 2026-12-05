@@ -26,6 +26,9 @@ func (u *ProductUsecaseImpl) Products(dto domain.ProductsSearchParams) (Products
 	if dto.SortBy == "" {
 		dto.SortBy = domain.SortByNew
 	}
+	if dto.Cursor != nil && dto.Cursor.SortBy != "" && (dto.Cursor.SortBy != dto.SortBy || dto.Cursor.Query != dto.Query) {
+		dto.Cursor = nil
+	}
 	if dto.Limit > productsMaxLimit {
 		dto.Limit = productsMaxLimit
 	}

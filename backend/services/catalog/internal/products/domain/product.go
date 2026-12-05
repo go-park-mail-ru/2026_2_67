@@ -33,6 +33,8 @@ type Cursor struct {
 	Price     int
 	ID        int64
 	Rating    float64
+	SortBy    SortByType
+	Query     string
 }
 
 type SortByType string
