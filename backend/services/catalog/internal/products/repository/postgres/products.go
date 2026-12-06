@@ -19,33 +19,41 @@ func isFloatInvalid(n float64) bool {
 
 func (r *ProductRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.ProductSearchResult, error) {
 	rows, err := r.db.Query(`
-		WITH search_query AS (
-			SELECT websearch_to_tsquery('ru', $1) AS query
-		), matched_products AS MATERIALIZED (
+		WITH matched_products AS MATERIALIZED (
 			SELECT p.id, p.name, s.name AS seller_name,
-				((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($1, 'product_search_bm25_idx')) + 0 AS search_score
+				CASE WHEN p.search_fts @@ websearch_to_tsquery('ru', $1)
+					THEN `+productSearchRank(1, "p", true)+`
+					ELSE `+productSearchRank(1, "p", false)+`
+				END AS search_score,
+				lower(btrim(p.name)) AS name_key
 			FROM product p
 			JOIN seller s ON s.user_id = p.seller_id
-			CROSS JOIN search_query sq
-			WHERE (p.fts @@ sq.query OR p.name ILIKE '%' || $1 || '%')
-				AND p.available_count > 0
-			ORDER BY ((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($1, 'product_search_bm25_idx')) + 0, p.id DESC
-			LIMIT $2
+			WHERE p.available_count > 0
+				AND (p.search_fts @@ websearch_to_tsquery('ru', $1)
+					OR (NOT EXISTS (SELECT 1 FROM product full_text_product
+						WHERE full_text_product.available_count > 0
+							AND full_text_product.search_fts @@ websearch_to_tsquery('ru', $1))
+						AND `+productSearchSubstringMatch(1, "p")+`))
+		), unique_products AS (
+			SELECT DISTINCT ON (name_key) id, name, seller_name, search_score
+			FROM matched_products
+			ORDER BY name_key, search_score, id DESC
 		)
 		SELECT
-			mp.id,
-			mp.name,
+			up.id,
+			up.name,
 			COALESCE(pp.picture_url, '') AS picture_url,
-			mp.seller_name
-		FROM matched_products mp
+			up.seller_name
+		FROM unique_products up
 		LEFT JOIN LATERAL (
 			SELECT pp_inner.picture_url
 			FROM product_picture pp_inner
-			WHERE pp_inner.product_id = mp.id
+			WHERE pp_inner.product_id = up.id
 			ORDER BY pp_inner.id
 			LIMIT 1
 		) pp ON true
-		ORDER BY mp.search_score, mp.id DESC;
+		ORDER BY up.search_score, up.id DESC
+		LIMIT $2;
 		`, query, limit)
 	if err != nil {
 		return []domain.ProductSearchResult{}, fmt.Errorf("search products by query: %w", err)
@@ -73,38 +81,35 @@ func productSearchFullTextMatch(queryPosition int, alias string) string {
 
 func productSearchSubstringMatch(queryPosition int, alias string) string {
 	query := fmt.Sprintf("$%d", queryPosition)
-	return fmt.Sprintf(`%s.search_text ILIKE '%%' || %s || '%%'`, alias, query)
+	return fmt.Sprintf(`(%s.name ILIKE '%%' || %s || '%%'
+		OR COALESCE(%s.description, '') ILIKE '%%' || %s || '%%'
+		OR EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %s.id AND pk.keyword ILIKE '%%' || %s || '%%'))`, alias, query, alias, query, alias, query)
 }
 
 func productSearchRank(queryPosition int, alias string, fullText bool) string {
 	query := fmt.Sprintf("$%d", queryPosition)
 	if !fullText {
-		return fmt.Sprintf(`CASE
-			WHEN %s.name ILIKE '%%' || %s || '%%' THEN 0
-			WHEN %s.search_text ILIKE '%%' || %s || '%%' THEN 1
-			ELSE 2
-		END::double precision * 1000000000`, alias, query, alias, query)
+		return fmt.Sprintf(`-(
+			CASE WHEN EXISTS (SELECT 1 FROM product_keyword pk
+				WHERE pk.product_id = %s.id AND pk.keyword ILIKE '%%' || %s || '%%') THEN 1000000.0 ELSE 0.0 END
+			+ CASE WHEN %s.name ILIKE '%%' || %s || '%%' THEN 1000.0 ELSE 0.0 END
+			+ CASE WHEN COALESCE(%s.description, '') ILIKE '%%' || %s || '%%' THEN 1.0 ELSE 0.0 END
+		)`, alias, query, alias, query, alias, query)
 	}
-	fullTextMode := "FALSE"
-	if fullText {
-		fullTextMode = "TRUE"
-	}
-	return fmt.Sprintf(`CASE WHEN %s THEN CASE
-		WHEN to_tsvector('ru', COALESCE(%s.name, '')) @@ websearch_to_tsquery('ru', %s) THEN 0
-		WHEN %s.search_fts @@ websearch_to_tsquery('ru', %s) THEN 1
-		ELSE 2
-	END::double precision * 1000000000 + CASE
-		WHEN to_tsvector('ru', COALESCE(%s.name, '')) @@ websearch_to_tsquery('ru', %s)
-			THEN COALESCE((COALESCE(%s.name, '') <@> to_bm25query(%s, 'product_name_search_bm25_idx')) + 0, 0)
-		ELSE COALESCE((COALESCE(%s.description, '') <@> to_bm25query(%s, 'product_description_search_bm25_idx')) + 0, 0)
-	END ELSE CASE
-		WHEN %s.name ILIKE '%%' || %s || '%%' THEN 0
-		WHEN %s.search_text ILIKE '%%' || %s || '%%' THEN 1
-		ELSE 2
-	END::double precision * 1000000000 END`,
-		fullTextMode, alias, query, alias, query,
-		alias, query, alias, query, alias, query,
-		alias, query, alias, query)
+	return fmt.Sprintf(`-(
+		CASE WHEN EXISTS (SELECT 1 FROM product_keyword exact_pk
+			WHERE exact_pk.product_id = %s.id AND lower(btrim(exact_pk.keyword)) = lower(btrim(%s)))
+			THEN 2000000000.0 ELSE 0.0 END
+		+ CASE WHEN (SELECT to_tsvector('ru', COALESCE(string_agg(pk.keyword, ' '), ''))
+			FROM product_keyword pk WHERE pk.product_id = %s.id)
+			@@ websearch_to_tsquery('ru', %s) THEN 1000000000.0 ELSE 0.0 END
+		+ COALESCE((SELECT ts_rank_cd(to_tsvector('ru', COALESCE(string_agg(pk.keyword, ' '), '')),
+			websearch_to_tsquery('ru', %s))
+			FROM product_keyword pk WHERE pk.product_id = %s.id), 0) * 100000
+		+ CASE WHEN lower(btrim(%s.name)) = lower(btrim(%s)) THEN 100000.0 ELSE 0.0 END
+		+ ts_rank_cd(to_tsvector('ru', COALESCE(%s.name, '')), websearch_to_tsquery('ru', %s)) * 1000
+		+ ts_rank_cd(to_tsvector('ru', COALESCE(%s.description, '')), websearch_to_tsquery('ru', %s))
+	)`, alias, query, alias, query, query, alias, alias, query, alias, query, alias, query)
 }
 
 func addLastViewedProductByCursor(cursor domain.Cursor, sortBy domain.SortByType, args []any, conditions []string) ([]any, []string) {
@@ -197,10 +202,10 @@ func buildSearchFilters(params domain.ProductsSearchParams) (args []any, conditi
 		conditions = append(conditions, "LOWER(s.name) IN ("+strings.Join(placeholders, ", ")+")")
 	}
 	if params.Query != "" {
-		args = append(args, params.Query, "%"+params.Query+"%")
-		queryArgPosition = len(args) - 1
+		args = append(args, params.Query)
+		queryArgPosition = len(args)
 		fullTextCondition := productSearchFullTextMatch(queryArgPosition, "p")
-		substringCondition := productSearchSubstringMatch(len(args), "p")
+		substringCondition := productSearchSubstringMatch(queryArgPosition, "p")
 		conditions = append(conditions, fmt.Sprintf(`(%s OR (
 			NOT EXISTS (SELECT 1 FROM product full_text_product
 				WHERE full_text_product.available_count > 0 AND %s)
