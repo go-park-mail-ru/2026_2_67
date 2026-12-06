@@ -68,17 +68,12 @@ func (r *ProductRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.
 
 func productSearchFullTextMatch(queryPosition int, alias string) string {
 	query := fmt.Sprintf("$%d", queryPosition)
-	return fmt.Sprintf(`(to_tsvector('ru', COALESCE(%s.name, '')) @@ websearch_to_tsquery('ru', %s)
-		OR EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %s.id
-			AND to_tsvector('ru', pk.keyword) @@ websearch_to_tsquery('ru', %s))
-		OR to_tsvector('ru', COALESCE(%s.description, '')) @@ websearch_to_tsquery('ru', %s))`, alias, query, alias, query, alias, query)
+	return fmt.Sprintf(`%s.search_fts @@ websearch_to_tsquery('ru', %s)`, alias, query)
 }
 
 func productSearchSubstringMatch(queryPosition int, alias string) string {
 	query := fmt.Sprintf("$%d", queryPosition)
-	return fmt.Sprintf(`(%s.name ILIKE '%%' || %s || '%%'
-		OR EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %s.id AND pk.keyword ILIKE '%%' || %s || '%%')
-		OR COALESCE(%s.description, '') ILIKE '%%' || %s || '%%')`, alias, query, alias, query, alias, query)
+	return fmt.Sprintf(`%s.search_text ILIKE '%%' || %s || '%%'`, alias, query)
 }
 
 func productSearchRank(queryPosition int, alias string, fullText bool) string {
@@ -86,7 +81,7 @@ func productSearchRank(queryPosition int, alias string, fullText bool) string {
 	if !fullText {
 		return fmt.Sprintf(`CASE
 			WHEN %s.name ILIKE '%%' || %s || '%%' THEN 0
-			WHEN EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %s.id AND pk.keyword ILIKE '%%' || %s || '%%') THEN 1
+			WHEN %s.search_text ILIKE '%%' || %s || '%%' THEN 1
 			ELSE 2
 		END::double precision * 1000000000`, alias, query, alias, query)
 	}
@@ -96,26 +91,20 @@ func productSearchRank(queryPosition int, alias string, fullText bool) string {
 	}
 	return fmt.Sprintf(`CASE WHEN %s THEN CASE
 		WHEN to_tsvector('ru', COALESCE(%s.name, '')) @@ websearch_to_tsquery('ru', %s) THEN 0
-		WHEN EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %s.id
-			AND to_tsvector('ru', pk.keyword) @@ websearch_to_tsquery('ru', %s)) THEN 1
+		WHEN %s.search_fts @@ websearch_to_tsquery('ru', %s) THEN 1
 		ELSE 2
 	END::double precision * 1000000000 + CASE
 		WHEN to_tsvector('ru', COALESCE(%s.name, '')) @@ websearch_to_tsquery('ru', %s)
 			THEN COALESCE((COALESCE(%s.name, '') <@> to_bm25query(%s, 'product_name_search_bm25_idx')) + 0, 0)
-		WHEN EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %s.id
-			AND to_tsvector('ru', pk.keyword) @@ websearch_to_tsquery('ru', %s))
-			THEN COALESCE((SELECT MIN((pk.keyword <@> to_bm25query(%s, 'product_keyword_search_bm25_idx')) + 0)
-				FROM product_keyword pk WHERE pk.product_id = %s.id
-				AND to_tsvector('ru', pk.keyword) @@ websearch_to_tsquery('ru', %s)), 0)
 		ELSE COALESCE((COALESCE(%s.description, '') <@> to_bm25query(%s, 'product_description_search_bm25_idx')) + 0, 0)
 	END ELSE CASE
 		WHEN %s.name ILIKE '%%' || %s || '%%' THEN 0
-		WHEN EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %s.id AND pk.keyword ILIKE '%%' || %s || '%%') THEN 1
+		WHEN %s.search_text ILIKE '%%' || %s || '%%' THEN 1
 		ELSE 2
 	END::double precision * 1000000000 END`,
 		fullTextMode, alias, query, alias, query,
-		alias, query, alias, query, alias, query, query, alias, query, alias, query, alias, query,
-		alias, query)
+		alias, query, alias, query, alias, query,
+		alias, query, alias, query)
 }
 
 func addLastViewedProductByCursor(cursor domain.Cursor, sortBy domain.SortByType, args []any, conditions []string) ([]any, []string) {
@@ -262,10 +251,7 @@ func (r *ProductRepoPostgres) hasFullTextProduct(query string) (bool, error) {
 	var found bool
 	if err := r.db.QueryRow(`SELECT EXISTS (
 		SELECT 1 FROM product p
-		WHERE p.available_count > 0 AND (to_tsvector('ru', COALESCE(p.name, '')) @@ websearch_to_tsquery('ru', $1)
-			OR EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = p.id
-				AND to_tsvector('ru', pk.keyword) @@ websearch_to_tsquery('ru', $1))
-			OR to_tsvector('ru', COALESCE(p.description, '')) @@ websearch_to_tsquery('ru', $1))
+		WHERE p.available_count > 0 AND p.search_fts @@ websearch_to_tsquery('ru', $1)
 	)`, query).Scan(&found); err != nil {
 		return false, fmt.Errorf("check full text product search: %w", err)
 	}
