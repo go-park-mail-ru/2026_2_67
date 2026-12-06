@@ -6,13 +6,10 @@ import "fmt"
 func ProductSearchCondition(queryPosition int, alias string) string {
 	query := fmt.Sprintf("$%d", queryPosition)
 	return fmt.Sprintf(`(%[1]s.search_fts @@ websearch_to_tsquery('ru', %[2]s)
-		OR (NOT EXISTS (SELECT 1 FROM product full_text_product
-			WHERE full_text_product.available_count > 0
-				AND full_text_product.search_fts @@ websearch_to_tsquery('ru', %[2]s))
-			AND (%[1]s.name ILIKE '%%' || %[2]s || '%%'
-				OR COALESCE(%[1]s.description, '') ILIKE '%%' || %[2]s || '%%'
-				OR EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %[1]s.id
-					AND pk.keyword ILIKE '%%' || %[2]s || '%%'))))`, alias, query)
+		OR %[1]s.name ILIKE '%%' || %[2]s || '%%'
+			OR COALESCE(%[1]s.description, '') ILIKE '%%' || %[2]s || '%%'
+			OR EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %[1]s.id
+				AND pk.keyword ILIKE '%%' || %[2]s || '%%'))`, alias, query)
 }
 
 func ProductSearchRank(queryPosition int, alias string, fullText bool) string {
