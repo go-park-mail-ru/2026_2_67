@@ -49,3 +49,16 @@ CROSS JOIN LATERAL (
     FROM product_picture
     WHERE product_picture.product_id = source.id
 ) AS picture;
+
+INSERT INTO product_keyword (product_id, keyword)
+SELECT offer.id, keyword.keyword
+FROM product AS offer
+JOIN product AS source
+  ON source.name = offer.name
+ AND source.created_at >= '2026-09-02 12:00:00+00'::timestamptz
+ AND source.created_at <= '2026-10-28 12:00:00+00'::timestamptz
+ AND source.id <> offer.id
+JOIN product_keyword AS keyword ON keyword.product_id = source.id
+WHERE offer.created_at >= '2026-11-02 12:00:00+00'::timestamptz
+  AND offer.created_at < '2026-11-03 01:00:00+00'::timestamptz
+ON CONFLICT DO NOTHING;

@@ -66,6 +66,47 @@ func (r *ProductRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.
 	return products, nil
 }
 
+func productSearchFullTextMatch(queryPosition int, alias string) string {
+	query := fmt.Sprintf("$%d", queryPosition)
+	return fmt.Sprintf(`%s.search_fts @@ websearch_to_tsquery('ru', %s)`, alias, query)
+}
+
+func productSearchSubstringMatch(queryPosition int, alias string) string {
+	query := fmt.Sprintf("$%d", queryPosition)
+	return fmt.Sprintf(`%s.search_text ILIKE '%%' || %s || '%%'`, alias, query)
+}
+
+func productSearchRank(queryPosition int, alias string, fullText bool) string {
+	query := fmt.Sprintf("$%d", queryPosition)
+	if !fullText {
+		return fmt.Sprintf(`CASE
+			WHEN %s.name ILIKE '%%' || %s || '%%' THEN 0
+			WHEN %s.search_text ILIKE '%%' || %s || '%%' THEN 1
+			ELSE 2
+		END::double precision * 1000000000`, alias, query, alias, query)
+	}
+	fullTextMode := "FALSE"
+	if fullText {
+		fullTextMode = "TRUE"
+	}
+	return fmt.Sprintf(`CASE WHEN %s THEN CASE
+		WHEN to_tsvector('ru', COALESCE(%s.name, '')) @@ websearch_to_tsquery('ru', %s) THEN 0
+		WHEN %s.search_fts @@ websearch_to_tsquery('ru', %s) THEN 1
+		ELSE 2
+	END::double precision * 1000000000 + CASE
+		WHEN to_tsvector('ru', COALESCE(%s.name, '')) @@ websearch_to_tsquery('ru', %s)
+			THEN COALESCE((COALESCE(%s.name, '') <@> to_bm25query(%s, 'product_name_search_bm25_idx')) + 0, 0)
+		ELSE COALESCE((COALESCE(%s.description, '') <@> to_bm25query(%s, 'product_description_search_bm25_idx')) + 0, 0)
+	END ELSE CASE
+		WHEN %s.name ILIKE '%%' || %s || '%%' THEN 0
+		WHEN %s.search_text ILIKE '%%' || %s || '%%' THEN 1
+		ELSE 2
+	END::double precision * 1000000000 END`,
+		fullTextMode, alias, query, alias, query,
+		alias, query, alias, query, alias, query,
+		alias, query, alias, query)
+}
+
 func addLastViewedProductByCursor(cursor domain.Cursor, sortBy domain.SortByType, args []any, conditions []string) ([]any, []string) {
 	switch sortBy {
 	case domain.SortByNew:
@@ -109,37 +150,40 @@ func sortingBySortBy(sortBy domain.SortByType) string {
 	}
 }
 
-func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain.ProductsPage, error) {
+func validateSearchParams(params domain.ProductsSearchParams) error {
 	switch params.SortBy {
 	case domain.SortByNew, domain.SortByAscPrice, domain.SortByDescPrice,
 		domain.SortByBuyCount, domain.SortByDescRating, domain.SortByAscRating:
 	default:
-		return domain.ProductsPage{}, domain.ErrSortByInvalid
+		return domain.ErrSortByInvalid
 	}
 	if isFloatInvalid(params.PriceMin) || params.PriceMax != nil &&
 		(isFloatInvalid(*params.PriceMax) || params.PriceMin > *params.PriceMax) {
-		return domain.ProductsPage{}, domain.ErrPriceRangeInvalid
+		return domain.ErrPriceRangeInvalid
 	}
 	if isFloatInvalid(params.RatingMin) || params.RatingMin > 5 || params.RatingMax != nil &&
 		(isFloatInvalid(*params.RatingMax) || *params.RatingMax > 5 || params.RatingMin > *params.RatingMax) {
-		return domain.ProductsPage{}, domain.ErrRatingRangeInvalid
+		return domain.ErrRatingRangeInvalid
 	}
-	hasCursor := params.Cursor != nil
-	if hasCursor && params.SortBy == domain.SortByNew && params.Cursor.CreatedAt.IsZero() {
-		return domain.ProductsPage{}, domain.ErrCursorInvalid
+	if params.Cursor != nil && params.SortBy == domain.SortByNew && params.Cursor.CreatedAt.IsZero() {
+		return domain.ErrCursorInvalid
 	}
+	return nil
+}
 
-	conditions := make([]string, 0, 8)
-	args := make([]any, 0, 10)
-	queryArgPosition := 0
-	addCondition := func(condition string, value any) {
-		args = append(args, value)
-		conditions = append(conditions, fmt.Sprintf(condition, len(args)))
-	}
+func addSearchCondition(args *[]any, conditions *[]string, condition string, value any) {
+	*args = append(*args, value)
+	*conditions = append(*conditions, fmt.Sprintf(condition, len(*args)))
+}
+
+func buildSearchFilters(params domain.ProductsSearchParams) (args []any, conditions []string, queryArgPosition int) {
+	conditions = make([]string, 0, 8)
+	args = make([]any, 0, 10)
+
 	if len(params.Category) > 0 {
 		placeholders := make([]string, 0, len(params.Category))
-		for _, seller := range params.Category {
-			args = append(args, strings.ToLower(seller))
+		for _, category := range params.Category {
+			args = append(args, strings.ToLower(category))
 			placeholders = append(placeholders, fmt.Sprintf("$%d", len(args)))
 		}
 		conditions = append(conditions, "LOWER(c.category) IN ("+strings.Join(placeholders, ", ")+")")
@@ -155,41 +199,112 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 	if params.Query != "" {
 		args = append(args, params.Query, "%"+params.Query+"%")
 		queryArgPosition = len(args) - 1
-		conditions = append(conditions, fmt.Sprintf("(p.fts @@ websearch_to_tsquery('ru', $%d) OR p.name ILIKE $%d)", len(args)-1, len(args)))
+		fullTextCondition := productSearchFullTextMatch(queryArgPosition, "p")
+		substringCondition := productSearchSubstringMatch(len(args), "p")
+		conditions = append(conditions, fmt.Sprintf(`(%s OR (
+			NOT EXISTS (SELECT 1 FROM product full_text_product
+				WHERE full_text_product.available_count > 0 AND %s)
+			AND %s))`, fullTextCondition,
+			strings.Replace(fullTextCondition, "p.", "full_text_product.", -1), substringCondition))
 	}
-	addCondition("p.discounted_price >= $%d", params.PriceMin)
+	addSearchCondition(&args, &conditions, "p.discounted_price >= $%d", params.PriceMin)
 	if params.PriceMax != nil {
-		addCondition("p.discounted_price <= $%d", *params.PriceMax)
+		addSearchCondition(&args, &conditions, "p.discounted_price <= $%d", *params.PriceMax)
 	}
-	addCondition("p.available_count > $%d", 0)
+	addSearchCondition(&args, &conditions, "p.available_count > $%d", 0)
 	if params.RatingMin > 0 {
-		addCondition("reviews.rating >= $%d", params.RatingMin)
+		addSearchCondition(&args, &conditions, "reviews.rating >= $%d", params.RatingMin)
 	}
 	if params.RatingMax != nil {
-		addCondition("reviews.rating <= $%d", *params.RatingMax)
+		addSearchCondition(&args, &conditions, "reviews.rating <= $%d", *params.RatingMax)
 	}
+	return args, conditions, queryArgPosition
+}
 
-	priceQuery := `SELECT COALESCE(MIN(p.discounted_price), 0),
-		COALESCE(MAX(p.discounted_price), 0)
-		FROM product p
-		JOIN category c ON c.id = p.category_id
-		JOIN seller s ON s.user_id = p.seller_id
-		WHERE ` + strings.Join(conditions, " AND ")
-	if params.RatingMin > 0 || params.RatingMax != nil {
-		priceQuery = `SELECT COALESCE(MIN(p.discounted_price), 0),
-			COALESCE(MAX(p.discounted_price), 0)
-			FROM product p
-			JOIN category c ON c.id = p.category_id
-			JOIN seller s ON s.user_id = p.seller_id
+func buildPriceQuery(conditions []string, withRating bool) string {
+	ratingJoin := ""
+	if withRating {
+		ratingJoin = `
 			LEFT JOIN LATERAL (
 				SELECT COALESCE(AVG(pr.rating), 0)::double precision AS rating
 				FROM product_review pr WHERE pr.product_id = p.id
-			) reviews ON TRUE
-			WHERE ` + strings.Join(conditions, " AND ")
+			) reviews ON TRUE`
 	}
+	return `SELECT COALESCE(MIN(p.discounted_price), 0),
+		COALESCE(MAX(p.discounted_price), 0)
+		FROM product p
+		JOIN category c ON c.id = p.category_id
+		JOIN seller s ON s.user_id = p.seller_id` + ratingJoin + `
+		WHERE ` + strings.Join(conditions, " AND ")
+}
+
+func (r *ProductRepoPostgres) searchPriceRange(params domain.ProductsSearchParams, args []any, conditions []string) (int, int, error) {
+	priceQuery := buildPriceQuery(conditions, params.RatingMin > 0 || params.RatingMax != nil)
 	var priceResultMin, priceResultMax int
 	if err := r.db.QueryRow(priceQuery, args...).Scan(&priceResultMin, &priceResultMax); err != nil {
-		return domain.ProductsPage{}, fmt.Errorf("search product price range: %w", err)
+		return 0, 0, fmt.Errorf("search product price range: %w", err)
+	}
+	return priceResultMin, priceResultMax, nil
+}
+
+func (r *ProductRepoPostgres) hasFullTextProduct(query string) (bool, error) {
+	var found bool
+	if err := r.db.QueryRow(`SELECT EXISTS (
+		SELECT 1 FROM product p
+		WHERE p.available_count > 0 AND p.search_fts @@ websearch_to_tsquery('ru', $1)
+	)`, query).Scan(&found); err != nil {
+		return false, fmt.Errorf("check full text product search: %w", err)
+	}
+	return found, nil
+}
+
+func (r *ProductRepoPostgres) searchSales(args []any) (string, string, []any, error) {
+	if r.salesClient == nil {
+		return "", "", nil, errors.New("клиент Order для статистики продаж не настроен")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	sales, err := r.salesClient.GetProductSales(ctx, &orderContract.GetProductSalesRequest{})
+	if err != nil {
+		return "", "", nil, err
+	}
+	if sales == nil {
+		return "", "", nil, errors.New("order вернул пустой ответ статистики продаж")
+	}
+	if sales.Sales == nil {
+		sales.Sales = []orderContract.ProductSales{}
+	}
+	salesJSON, err := json.Marshal(sales.Sales)
+	if err != nil {
+		return "", "", nil, err
+	}
+	args = append(args, string(salesJSON))
+	return "p.buy_count,", fmt.Sprintf(`(SELECT p.*, COALESCE(sales.buy_count, 0) AS buy_count
+		FROM product p LEFT JOIN (
+			SELECT product_id, SUM(count) AS buy_count
+			FROM json_to_recordset($%d::json) AS s(product_id bigint, count bigint)
+			GROUP BY product_id
+		) sales ON sales.product_id = p.id) p`, len(args)), args, nil
+}
+
+func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain.ProductsPage, error) {
+	if err := validateSearchParams(params); err != nil {
+		return domain.ProductsPage{}, err
+	}
+
+	hasCursor := params.Cursor != nil
+	args, conditions, queryArgPosition := buildSearchFilters(params)
+	var err error
+	fullText := false
+	if params.Query != "" {
+		fullText, err = r.hasFullTextProduct(params.Query)
+		if err != nil {
+			return domain.ProductsPage{}, err
+		}
+	}
+	priceResultMin, priceResultMax, err := r.searchPriceRange(params, args, conditions)
+	if err != nil {
+		return domain.ProductsPage{}, err
 	}
 
 	if hasCursor {
@@ -197,41 +312,19 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 		args, conditions = addLastViewedProductByCursor(*params.Cursor, params.SortBy, args, conditions)
 		if params.Query != "" {
 			args = append(args, params.Cursor.ID)
-			score := fmt.Sprintf("((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($%d, 'product_search_bm25_idx')) + 0", queryArgPosition)
-			cursorScore := fmt.Sprintf("(SELECT ((coalesce(cursor_product.name, '') || ' ' || coalesce(cursor_product.description, '')) <@> to_bm25query($%d, 'product_search_bm25_idx')) + 0 FROM product cursor_product WHERE cursor_product.id = $%d)", queryArgPosition, len(args))
+			score := productSearchRank(queryArgPosition, "p", fullText)
+			cursorScore := fmt.Sprintf("(SELECT %s FROM product cursor_product WHERE cursor_product.id = $%d)", productSearchRank(queryArgPosition, "cursor_product", fullText), len(args))
 			conditions[conditionCount] = fmt.Sprintf("(%s > %s OR (%s = %s AND %s))", score, cursorScore, score, cursorScore, conditions[conditionCount])
 		}
 	}
+
 	buyCountColumn := ""
 	productSource := "product p"
 	if params.SortBy == domain.SortByBuyCount {
-		if r.salesClient == nil {
-			return domain.ProductsPage{}, errors.New("клиент Order для статистики продаж не настроен")
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		sales, err := r.salesClient.GetProductSales(ctx, &orderContract.GetProductSalesRequest{})
-		cancel()
+		buyCountColumn, productSource, args, err = r.searchSales(args)
 		if err != nil {
 			return domain.ProductsPage{}, err
 		}
-		if sales == nil {
-			return domain.ProductsPage{}, errors.New("order вернул пустой ответ статистики продаж")
-		}
-		if sales.Sales == nil {
-			sales.Sales = []orderContract.ProductSales{}
-		}
-		salesJSON, err := json.Marshal(sales.Sales)
-		if err != nil {
-			return domain.ProductsPage{}, err
-		}
-		args = append(args, string(salesJSON))
-		buyCountColumn = "p.buy_count,"
-		productSource = fmt.Sprintf(`(SELECT p.*, COALESCE(sales.buy_count, 0) AS buy_count
-			FROM product p LEFT JOIN (
-				SELECT product_id, SUM(count) AS buy_count
-				FROM json_to_recordset($%d::json) AS s(product_id bigint, count bigint)
-				GROUP BY product_id
-			) sales ON sales.product_id = p.id) p`, len(args))
 	}
 	query := `SELECT p.id, p.category_id, p.seller_id, p.price, p.discount, p.name,
 		p.description, p.available_count, ` + buyCountColumn + ` p.created_at, p.updated_at,
@@ -249,7 +342,7 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 	args = append(args, params.Limit+1)
 
 	if len(params.Query) != 0 {
-		query += fmt.Sprintf(" ORDER BY ((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($%d, 'product_search_bm25_idx')) + 0, ", queryArgPosition) + sortingBySortBy(params.SortBy)
+		query += " ORDER BY " + productSearchRank(queryArgPosition, "p", fullText) + ", " + sortingBySortBy(params.SortBy)
 	} else {
 		query += " ORDER BY " + sortingBySortBy(params.SortBy)
 	}
