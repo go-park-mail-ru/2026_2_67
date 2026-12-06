@@ -19,33 +19,46 @@ func isFloatInvalid(n float64) bool {
 
 func (r *ProductRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.ProductSearchResult, error) {
 	rows, err := r.db.Query(`
-		WITH search_query AS (
-			SELECT websearch_to_tsquery('ru', $1) AS query
-		), matched_products AS MATERIALIZED (
+		WITH matched_products AS MATERIALIZED (
 			SELECT p.id, p.name, s.name AS seller_name,
-				((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($1, 'product_search_bm25_idx')) + 0 AS search_score
+				CASE
+					WHEN p.name ILIKE '%' || $1 || '%' THEN 0
+					WHEN p.search_fts @@ websearch_to_tsquery('ru', $1) THEN 1
+					ELSE 2
+				END AS match_type,
+				CASE
+					WHEN p.name ILIKE '%' || $1 || '%' THEN
+						COALESCE((p.name <@> to_bm25query($1, 'product_name_search_bm25_idx')) + 0, 0)
+					WHEN p.search_fts @@ websearch_to_tsquery('ru', $1) THEN
+						COALESCE(((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($1, 'product_search_bm25_idx')) + 0, 0)
+					ELSE 0
+				END AS search_score,
+				lower(btrim(p.name)) AS name_key
 			FROM product p
 			JOIN seller s ON s.user_id = p.seller_id
-			CROSS JOIN search_query sq
-			WHERE (p.fts @@ sq.query OR p.name ILIKE '%' || $1 || '%')
-				AND p.available_count > 0
-			ORDER BY ((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($1, 'product_search_bm25_idx')) + 0, p.id DESC
-			LIMIT $2
+			WHERE p.available_count > 0
+				AND (p.search_fts @@ websearch_to_tsquery('ru', $1)
+					OR p.search_text ILIKE '%' || $1 || '%')
+		), unique_products AS (
+			SELECT DISTINCT ON (name_key) id, name, seller_name, match_type, search_score
+			FROM matched_products
+			ORDER BY name_key, match_type, search_score, id DESC
 		)
 		SELECT
-			mp.id,
-			mp.name,
+			up.id,
+			up.name,
 			COALESCE(pp.picture_url, '') AS picture_url,
-			mp.seller_name
-		FROM matched_products mp
+			up.seller_name
+		FROM unique_products up
 		LEFT JOIN LATERAL (
 			SELECT pp_inner.picture_url
 			FROM product_picture pp_inner
-			WHERE pp_inner.product_id = mp.id
+			WHERE pp_inner.product_id = up.id
 			ORDER BY pp_inner.id
 			LIMIT 1
 		) pp ON true
-		ORDER BY mp.search_score, mp.id DESC;
+		ORDER BY up.match_type, up.search_score, up.id DESC
+		LIMIT $2;
 		`, query, limit)
 	if err != nil {
 		return []domain.ProductSearchResult{}, fmt.Errorf("search products by query: %w", err)

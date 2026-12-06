@@ -15,7 +15,7 @@ func TestSearchByQuery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	mock.ExpectQuery(`WITH search_query`).WithArgs("phone", uint(2)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "picture_url", "seller_name"}).AddRow(7, "Phone", "phone.jpg", "Seller"))
+	mock.ExpectQuery(`WITH matched_products`).WithArgs("phone", uint(2)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "picture_url", "seller_name"}).AddRow(7, "Phone", "phone.jpg", "Seller"))
 	got, err := NewProductRepo(db).SearchByQuery("phone", 2)
 	if err != nil || len(got) != 1 || got[0].ID != 7 || got[0].PictureURL != "phone.jpg" {
 		t.Fatalf("result/error = %+v/%v", got, err)
