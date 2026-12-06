@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"vibe_market/backend/services/catalog/internal/common"
 	"vibe_market/backend/services/catalog/internal/sellers/domain"
 )
 
@@ -70,14 +71,14 @@ func (r *SellerRepoPostgres) Search(params domain.SellerSearchParams) ([]domain.
 		}
 	}
 	if params.Query != "" {
-		args = append(args, params.Query, "%"+params.Query+"%")
-		conditions = append(conditions, fmt.Sprintf("(p.fts @@ websearch_to_tsquery('ru', $%d) OR p.name ILIKE $%d)", len(args)-1, len(args)))
+		args = append(args, params.Query)
+		conditions = append(conditions, common.ProductSearchCondition(len(args), "p"))
 	}
 	if params.PriceMin != 0 {
-		addCondition(`p.price::BIGINT * (100 - p.discount) / 100 >= $%d`, params.PriceMin)
+		addCondition(`p.discounted_price >= $%d`, params.PriceMin)
 	}
 	if params.PriceMax != nil {
-		addCondition(`p.price::BIGINT * (100 - p.discount) / 100 <= $%d`, *params.PriceMax)
+		addCondition(`p.discounted_price <= $%d`, *params.PriceMax)
 	}
 	if params.RatingMin != 0 {
 		addCondition(`reviews.rating >= $%d`, params.RatingMin)
