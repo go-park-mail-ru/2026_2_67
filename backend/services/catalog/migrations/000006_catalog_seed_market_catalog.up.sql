@@ -21,6 +21,8 @@ FROM unnest(ARRAY[
 ]) WITH ORDINALITY AS names(name, n);
 
 -- Every tenth listing uses one of two source products with three photographs.
+-- Repeated products have deterministic seller-specific prices. Each seller's
+-- multiplier is unique and stays within the requested 20% range.
 WITH listings AS (
     SELECT n,
            CASE WHEN n <= 520 THEN (n - 1) / 13 + 1 ELSE (n - 521) / 12 + 41 END AS seller_number,
@@ -36,7 +38,9 @@ WITH listings AS (
     FROM listings
 ), inserted AS (
     INSERT INTO product (category_id, seller_id, price, discount, name, description, available_count, created_at, updated_at)
-    SELECT source.category_id, s.user_id, source.price + sources.seller_number, source.discount, source.name,
+    SELECT source.category_id, s.user_id,
+           ROUND(source.price::numeric * (0.80 + (sources.seller_number - 1) * 0.0050633))::integer,
+           source.discount, source.name,
            source.description, source.available_count,
            '2025-01-01 12:00:00+00'::timestamptz + sources.n * interval '8 hours',
            '2025-01-01 12:00:00+00'::timestamptz + sources.n * interval '8 hours'
