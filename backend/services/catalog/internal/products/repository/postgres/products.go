@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	orderContract "vibe_market/backend/contracts/order"
+	"vibe_market/backend/services/catalog/internal/common"
 	"vibe_market/backend/services/catalog/internal/products/domain"
 	sellerDomain "vibe_market/backend/services/catalog/internal/sellers/domain"
 )
@@ -22,18 +23,14 @@ func (r *ProductRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.
 		WITH matched_products AS MATERIALIZED (
 			SELECT p.id, p.name, s.name AS seller_name,
 				CASE WHEN p.search_fts @@ websearch_to_tsquery('ru', $1)
-					THEN `+productSearchRank(1, "p", true)+`
-					ELSE `+productSearchRank(1, "p", false)+`
+					THEN `+common.ProductSearchRank(1, "p", true)+`
+					ELSE `+common.ProductSearchRank(1, "p", false)+`
 				END AS search_score,
 				lower(btrim(p.name)) AS name_key
 			FROM product p
 			JOIN seller s ON s.user_id = p.seller_id
 			WHERE p.available_count > 0
-				AND (p.search_fts @@ websearch_to_tsquery('ru', $1)
-					OR (NOT EXISTS (SELECT 1 FROM product full_text_product
-						WHERE full_text_product.available_count > 0
-							AND full_text_product.search_fts @@ websearch_to_tsquery('ru', $1))
-						AND `+productSearchSubstringMatch(1, "p")+`))
+				AND `+common.ProductSearchCondition(1, "p")+`
 		), unique_products AS (
 			SELECT DISTINCT ON (name_key) id, name, seller_name, search_score
 			FROM matched_products
@@ -72,44 +69,6 @@ func (r *ProductRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.
 		return []domain.ProductSearchResult{}, fmt.Errorf("read product search results: %w", err)
 	}
 	return products, nil
-}
-
-func productSearchFullTextMatch(queryPosition int, alias string) string {
-	query := fmt.Sprintf("$%d", queryPosition)
-	return fmt.Sprintf(`%s.search_fts @@ websearch_to_tsquery('ru', %s)`, alias, query)
-}
-
-func productSearchSubstringMatch(queryPosition int, alias string) string {
-	query := fmt.Sprintf("$%d", queryPosition)
-	return fmt.Sprintf(`(%s.name ILIKE '%%' || %s || '%%'
-		OR COALESCE(%s.description, '') ILIKE '%%' || %s || '%%'
-		OR EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %s.id AND pk.keyword ILIKE '%%' || %s || '%%'))`, alias, query, alias, query, alias, query)
-}
-
-func productSearchRank(queryPosition int, alias string, fullText bool) string {
-	query := fmt.Sprintf("$%d", queryPosition)
-	if !fullText {
-		return fmt.Sprintf(`-(
-			CASE WHEN EXISTS (SELECT 1 FROM product_keyword pk
-				WHERE pk.product_id = %s.id AND pk.keyword ILIKE '%%' || %s || '%%') THEN 1000000.0 ELSE 0.0 END
-			+ CASE WHEN %s.name ILIKE '%%' || %s || '%%' THEN 1000.0 ELSE 0.0 END
-			+ CASE WHEN COALESCE(%s.description, '') ILIKE '%%' || %s || '%%' THEN 1.0 ELSE 0.0 END
-		)`, alias, query, alias, query, alias, query)
-	}
-	return fmt.Sprintf(`-(
-		CASE WHEN EXISTS (SELECT 1 FROM product_keyword exact_pk
-			WHERE exact_pk.product_id = %s.id AND lower(btrim(exact_pk.keyword)) = lower(btrim(%s)))
-			THEN 2000000000.0 ELSE 0.0 END
-		+ CASE WHEN (SELECT to_tsvector('ru', COALESCE(string_agg(pk.keyword, ' '), ''))
-			FROM product_keyword pk WHERE pk.product_id = %s.id)
-			@@ websearch_to_tsquery('ru', %s) THEN 1000000000.0 ELSE 0.0 END
-		+ COALESCE((SELECT ts_rank_cd(to_tsvector('ru', COALESCE(string_agg(pk.keyword, ' '), '')),
-			websearch_to_tsquery('ru', %s))
-			FROM product_keyword pk WHERE pk.product_id = %s.id), 0) * 100000
-		+ CASE WHEN lower(btrim(%s.name)) = lower(btrim(%s)) THEN 100000.0 ELSE 0.0 END
-		+ ts_rank_cd(to_tsvector('ru', COALESCE(%s.name, '')), websearch_to_tsquery('ru', %s)) * 1000
-		+ ts_rank_cd(to_tsvector('ru', COALESCE(%s.description, '')), websearch_to_tsquery('ru', %s))
-	)`, alias, query, alias, query, query, alias, alias, query, alias, query, alias, query)
 }
 
 func addLastViewedProductByCursor(cursor domain.Cursor, sortBy domain.SortByType, args []any, conditions []string) ([]any, []string) {
@@ -204,13 +163,7 @@ func buildSearchFilters(params domain.ProductsSearchParams) (args []any, conditi
 	if params.Query != "" {
 		args = append(args, params.Query)
 		queryArgPosition = len(args)
-		fullTextCondition := productSearchFullTextMatch(queryArgPosition, "p")
-		substringCondition := productSearchSubstringMatch(queryArgPosition, "p")
-		conditions = append(conditions, fmt.Sprintf(`(%s OR (
-			NOT EXISTS (SELECT 1 FROM product full_text_product
-				WHERE full_text_product.available_count > 0 AND %s)
-			AND %s))`, fullTextCondition,
-			strings.Replace(fullTextCondition, "p.", "full_text_product.", -1), substringCondition))
+		conditions = append(conditions, common.ProductSearchCondition(queryArgPosition, "p"))
 	}
 	addSearchCondition(&args, &conditions, "p.discounted_price >= $%d", params.PriceMin)
 	if params.PriceMax != nil {
@@ -317,8 +270,8 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 		args, conditions = addLastViewedProductByCursor(*params.Cursor, params.SortBy, args, conditions)
 		if params.Query != "" {
 			args = append(args, params.Cursor.ID)
-			score := productSearchRank(queryArgPosition, "p", fullText)
-			cursorScore := fmt.Sprintf("(SELECT %s FROM product cursor_product WHERE cursor_product.id = $%d)", productSearchRank(queryArgPosition, "cursor_product", fullText), len(args))
+			score := common.ProductSearchRank(queryArgPosition, "p", fullText)
+			cursorScore := fmt.Sprintf("(SELECT %s FROM product cursor_product WHERE cursor_product.id = $%d)", common.ProductSearchRank(queryArgPosition, "cursor_product", fullText), len(args))
 			conditions[conditionCount] = fmt.Sprintf("(%s > %s OR (%s = %s AND %s))", score, cursorScore, score, cursorScore, conditions[conditionCount])
 		}
 	}
@@ -347,7 +300,7 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 	args = append(args, params.Limit+1)
 
 	if len(params.Query) != 0 {
-		query += " ORDER BY " + productSearchRank(queryArgPosition, "p", fullText) + ", " + sortingBySortBy(params.SortBy)
+		query += " ORDER BY " + common.ProductSearchRank(queryArgPosition, "p", fullText) + ", " + sortingBySortBy(params.SortBy)
 	} else {
 		query += " ORDER BY " + sortingBySortBy(params.SortBy)
 	}
