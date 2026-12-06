@@ -21,26 +21,31 @@ func (r *ProductRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.
 	rows, err := r.db.Query(`
 		WITH search_query AS (
 			SELECT websearch_to_tsquery('ru', $1) AS query
+		), matched_products AS MATERIALIZED (
+			SELECT p.id, p.name, s.name AS seller_name,
+				((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($1, 'product_search_bm25_idx')) + 0 AS search_score
+			FROM product p
+			JOIN seller s ON s.user_id = p.seller_id
+			CROSS JOIN search_query sq
+			WHERE (p.fts @@ sq.query OR p.name ILIKE '%' || $1 || '%')
+				AND p.available_count > 0
+			ORDER BY ((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($1, 'product_search_bm25_idx')) + 0, p.id DESC
+			LIMIT $2
 		)
 		SELECT
-			p.id,
-			p.name,
+			mp.id,
+			mp.name,
 			COALESCE(pp.picture_url, '') AS picture_url,
-			s.name AS seller_name
-		FROM product p
-		JOIN seller s ON s.user_id = p.seller_id
+			mp.seller_name
+		FROM matched_products mp
 		LEFT JOIN LATERAL (
 			SELECT pp_inner.picture_url
 			FROM product_picture pp_inner
-			WHERE pp_inner.product_id = p.id
+			WHERE pp_inner.product_id = mp.id
 			ORDER BY pp_inner.id
 			LIMIT 1
 		) pp ON true
-		CROSS JOIN search_query sq
-		WHERE (p.fts @@ sq.query OR p.name ILIKE '%' || $1 || '%')
-			AND p.available_count > 0
-		ORDER BY ((coalesce(p.name, '') || ' ' || coalesce(p.description, '')) <@> to_bm25query($1, 'product_search_bm25_idx')) + 0, p.id DESC
-		LIMIT $2;
+		ORDER BY mp.search_score, mp.id DESC;
 		`, query, limit)
 	if err != nil {
 		return []domain.ProductSearchResult{}, fmt.Errorf("search products by query: %w", err)
@@ -152,9 +157,9 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 		queryArgPosition = len(args) - 1
 		conditions = append(conditions, fmt.Sprintf("(p.fts @@ websearch_to_tsquery('ru', $%d) OR p.name ILIKE $%d)", len(args)-1, len(args)))
 	}
-	addCondition("p.price::BIGINT * (100 - p.discount) / 100 >= $%d", params.PriceMin)
+	addCondition("p.discounted_price >= $%d", params.PriceMin)
 	if params.PriceMax != nil {
-		addCondition("p.price::BIGINT * (100 - p.discount) / 100 <= $%d", *params.PriceMax)
+		addCondition("p.discounted_price <= $%d", *params.PriceMax)
 	}
 	addCondition("p.available_count > $%d", 0)
 	if params.RatingMin > 0 {
@@ -164,16 +169,24 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 		addCondition("reviews.rating <= $%d", *params.RatingMax)
 	}
 
-	priceQuery := `SELECT COALESCE(MIN(p.price::BIGINT * (100 - p.discount) / 100), 0),
-		COALESCE(MAX(p.price::BIGINT * (100 - p.discount) / 100), 0)
+	priceQuery := `SELECT COALESCE(MIN(p.discounted_price), 0),
+		COALESCE(MAX(p.discounted_price), 0)
 		FROM product p
 		JOIN category c ON c.id = p.category_id
 		JOIN seller s ON s.user_id = p.seller_id
-		LEFT JOIN LATERAL (
-			SELECT COALESCE(AVG(pr.rating), 0)::double precision AS rating
-			FROM product_review pr WHERE pr.product_id = p.id
-		) reviews ON TRUE
 		WHERE ` + strings.Join(conditions, " AND ")
+	if params.RatingMin > 0 || params.RatingMax != nil {
+		priceQuery = `SELECT COALESCE(MIN(p.discounted_price), 0),
+			COALESCE(MAX(p.discounted_price), 0)
+			FROM product p
+			JOIN category c ON c.id = p.category_id
+			JOIN seller s ON s.user_id = p.seller_id
+			LEFT JOIN LATERAL (
+				SELECT COALESCE(AVG(pr.rating), 0)::double precision AS rating
+				FROM product_review pr WHERE pr.product_id = p.id
+			) reviews ON TRUE
+			WHERE ` + strings.Join(conditions, " AND ")
+	}
 	var priceResultMin, priceResultMax int
 	if err := r.db.QueryRow(priceQuery, args...).Scan(&priceResultMin, &priceResultMax); err != nil {
 		return domain.ProductsPage{}, fmt.Errorf("search product price range: %w", err)
