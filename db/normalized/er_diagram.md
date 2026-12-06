@@ -8,6 +8,7 @@ erDiagram
     seller ||--o{ product : "1:0..N"
     category ||--o{ product : "1:N"
     product ||--o{ product_picture : "1:0..N"
+    product ||--o{ product_keyword : "1:0..N"
     
     buyer ||--o{ product_review : "1:0..N"
     product ||--o{ product_review : "1:0..N"
@@ -90,6 +91,11 @@ erDiagram
         BIGINT product_id FK "NOT NULL"
         TEXT picture_url "NOT NULL; URL к S3"
         TIMESTAMPTZ created_at "NOT NULL"
+    }
+
+    product_keyword {
+        BIGINT product_id PK, FK
+        TEXT keyword PK "NOT NULL"
     }
 
     product_review {
