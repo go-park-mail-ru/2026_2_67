@@ -20,14 +20,11 @@ FROM unnest(ARRAY[
     'Ле''Муррр', 'Petshop.ru', 'Заповедник', 'Мокрый нос', 'Связной', 'МТС', 'МегаФон', 'Билайн', 'Tele2', 're:Store'
 ]) WITH ORDINALITY AS names(name, n);
 
--- Every tenth listing uses one of two source products with three photographs.
--- Repeated products have deterministic seller-specific prices. Each seller's
--- multiplier is unique and stays within the requested 20% range.
 WITH listings AS (
     SELECT n,
            CASE WHEN n <= 520 THEN (n - 1) / 13 + 1 ELSE (n - 521) / 12 + 41 END AS seller_number,
            CASE WHEN n <= 520 THEN (n - 1) % 13 + 1 ELSE (n - 521) % 12 + 1 END AS slot
-    FROM generate_series(1, 850) AS n
+    FROM generate_series(1, 650) AS n
 ), sources AS (
     SELECT *, CASE WHEN n % 10 = 0 THEN
                CASE WHEN (n / 10) % 2 = 0 THEN 29 ELSE 30 END
@@ -55,8 +52,6 @@ FROM inserted
 JOIN product AS source ON source.name = inserted.name AND source.id IN (2, 3, 4, 5, 6, 7, 8, 9, 24, 29, 30, 31, 32, 33, 34)
 JOIN product_picture AS picture ON picture.product_id = source.id;
 
--- Price is in kopecks at 100 RUB/USD; discount is rounded to whole percent.
--- Local picture URLs refer to db/media; duplicate image bytes are excluded.
 WITH catalog (seq, name, category, description, price, discount, stock, picture_urls) AS (
      VALUES
      (1, 'Тушь Essence Lash Princess для ресниц', 'Косметика', 'Тушь Essence Lash Princess предназначена для макияжа ресниц. Она помогает придать им объём и визуально удлинить их. Средство используют для выразительного акцента на глазах.', 99900, 10, 99, ARRAY['/media/dummyjson-products/1/1.webp']::text[]),
