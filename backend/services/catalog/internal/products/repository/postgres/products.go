@@ -81,14 +81,20 @@ func productSearchSubstringMatch(queryPosition int, alias string) string {
 		OR COALESCE(%s.description, '') ILIKE '%%' || %s || '%%')`, alias, query, alias, query, alias, query)
 }
 
-func productSearchRank(queryPosition int, alias string) string {
+func productSearchRank(queryPosition int, alias string, fullText bool) string {
 	query := fmt.Sprintf("$%d", queryPosition)
-	fullTextMatch := productSearchFullTextMatch(queryPosition, alias)
-	return fmt.Sprintf(`CASE WHEN EXISTS (
-		SELECT 1 FROM product full_text_product
-		WHERE full_text_product.available_count > 0
-			AND %s
-	) THEN CASE
+	if !fullText {
+		return fmt.Sprintf(`CASE
+			WHEN %s.name ILIKE '%%' || %s || '%%' THEN 0
+			WHEN EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %s.id AND pk.keyword ILIKE '%%' || %s || '%%') THEN 1
+			ELSE 2
+		END::double precision * 1000000000`, alias, query, alias, query)
+	}
+	fullTextMode := "FALSE"
+	if fullText {
+		fullTextMode = "TRUE"
+	}
+	return fmt.Sprintf(`CASE WHEN %s THEN CASE
 		WHEN to_tsvector('ru', COALESCE(%s.name, '')) @@ websearch_to_tsquery('ru', %s) THEN 0
 		WHEN EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %s.id
 			AND to_tsvector('ru', pk.keyword) @@ websearch_to_tsquery('ru', %s)) THEN 1
@@ -107,9 +113,9 @@ func productSearchRank(queryPosition int, alias string) string {
 		WHEN EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = %s.id AND pk.keyword ILIKE '%%' || %s || '%%') THEN 1
 		ELSE 2
 	END::double precision * 1000000000 END`,
-		strings.Replace(fullTextMatch, alias+".", "full_text_product.", -1), alias, query, alias, query,
-		alias, query, alias, query, alias, query, query, alias, query, alias, query,
-		alias, query, alias, query)
+		fullTextMode, alias, query, alias, query,
+		alias, query, alias, query, alias, query, query, alias, query, alias, query, alias, query,
+		alias, query)
 }
 
 func addLastViewedProductByCursor(cursor domain.Cursor, sortBy domain.SortByType, args []any, conditions []string) ([]any, []string) {
@@ -252,6 +258,20 @@ func (r *ProductRepoPostgres) searchPriceRange(params domain.ProductsSearchParam
 	return priceResultMin, priceResultMax, nil
 }
 
+func (r *ProductRepoPostgres) hasFullTextProduct(query string) (bool, error) {
+	var found bool
+	if err := r.db.QueryRow(`SELECT EXISTS (
+		SELECT 1 FROM product p
+		WHERE p.available_count > 0 AND (to_tsvector('ru', COALESCE(p.name, '')) @@ websearch_to_tsquery('ru', $1)
+			OR EXISTS (SELECT 1 FROM product_keyword pk WHERE pk.product_id = p.id
+				AND to_tsvector('ru', pk.keyword) @@ websearch_to_tsquery('ru', $1))
+			OR to_tsvector('ru', COALESCE(p.description, '')) @@ websearch_to_tsquery('ru', $1))
+	)`, query).Scan(&found); err != nil {
+		return false, fmt.Errorf("check full text product search: %w", err)
+	}
+	return found, nil
+}
+
 func (r *ProductRepoPostgres) searchSales(args []any) (string, string, []any, error) {
 	if r.salesClient == nil {
 		return "", "", nil, errors.New("клиент Order для статистики продаж не настроен")
@@ -288,6 +308,14 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 
 	hasCursor := params.Cursor != nil
 	args, conditions, queryArgPosition := buildSearchFilters(params)
+	var err error
+	fullText := false
+	if params.Query != "" {
+		fullText, err = r.hasFullTextProduct(params.Query)
+		if err != nil {
+			return domain.ProductsPage{}, err
+		}
+	}
 	priceResultMin, priceResultMax, err := r.searchPriceRange(params, args, conditions)
 	if err != nil {
 		return domain.ProductsPage{}, err
@@ -298,8 +326,8 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 		args, conditions = addLastViewedProductByCursor(*params.Cursor, params.SortBy, args, conditions)
 		if params.Query != "" {
 			args = append(args, params.Cursor.ID)
-			score := productSearchRank(queryArgPosition, "p")
-			cursorScore := fmt.Sprintf("(SELECT %s FROM product cursor_product WHERE cursor_product.id = $%d)", productSearchRank(queryArgPosition, "cursor_product"), len(args))
+			score := productSearchRank(queryArgPosition, "p", fullText)
+			cursorScore := fmt.Sprintf("(SELECT %s FROM product cursor_product WHERE cursor_product.id = $%d)", productSearchRank(queryArgPosition, "cursor_product", fullText), len(args))
 			conditions[conditionCount] = fmt.Sprintf("(%s > %s OR (%s = %s AND %s))", score, cursorScore, score, cursorScore, conditions[conditionCount])
 		}
 	}
@@ -328,7 +356,7 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 	args = append(args, params.Limit+1)
 
 	if len(params.Query) != 0 {
-		query += " ORDER BY " + productSearchRank(queryArgPosition, "p") + ", " + sortingBySortBy(params.SortBy)
+		query += " ORDER BY " + productSearchRank(queryArgPosition, "p", fullText) + ", " + sortingBySortBy(params.SortBy)
 	} else {
 		query += " ORDER BY " + sortingBySortBy(params.SortBy)
 	}

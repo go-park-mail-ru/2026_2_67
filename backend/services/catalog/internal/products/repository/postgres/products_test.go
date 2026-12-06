@@ -61,6 +61,7 @@ func TestSearchReturnsProductsAndNextCursor(t *testing.T) {
 	}
 	defer db.Close()
 	params := domain.ProductsSearchParams{SortBy: domain.SortByNew, Limit: 1, Query: "phone", Category: []string{"Electronics"}, Seller: []string{"Seller"}}
+	mock.ExpectQuery(`SELECT EXISTS`).WithArgs("phone").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectQuery(`SELECT COALESCE\(MIN`).WillReturnRows(sqlmock.NewRows([]string{"min", "max"}).AddRow(1000, 2500))
 	created := time.Date(2026, 2, 3, 0, 0, 0, 0, time.UTC)
 	rows := sqlmock.NewRows([]string{"id", "category_id", "seller_id", "price", "discount", "name", "description", "available_count", "created_at", "updated_at", "pictures", "rating", "review_count", "seller_id", "seller_name", "avatar_url"})
