@@ -5,16 +5,16 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 
-COPY . .
+COPY backend backend
 
-RUN go build -o ./backend/bin/catalog ./backend/services/catalog/cmd
+RUN --mount=type=cache,target=/root/.cache/go-build go build -p 2 -o ./backend/bin/catalog ./backend/services/catalog/cmd
 
 FROM alpine:latest
 
 WORKDIR /root/
 
 COPY --from=builder /app/backend/bin/catalog ./catalog
-COPY .env .env
+RUN touch .env
 
 ARG CATALOG_PORT=8083
 EXPOSE ${CATALOG_PORT}

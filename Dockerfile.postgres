@@ -1,6 +1,6 @@
 FROM postgres:16
 
-RUN apt-get update && apt-get install -y --no-install-recommends hunspell-ru \
+RUN apt-get update && apt-get install -y --no-install-recommends hunspell-ru pgbadger \
     && rm -rf /var/lib/apt/lists/*
 
 RUN cp /usr/share/hunspell/ru_RU.aff /usr/share/postgresql/16/tsearch_data/ru_RU.affix \

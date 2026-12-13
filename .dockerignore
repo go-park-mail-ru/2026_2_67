@@ -1,0 +1,5 @@
+.git
+.env*
+backend/bin
+COURSE_RULES.md
+*.html
