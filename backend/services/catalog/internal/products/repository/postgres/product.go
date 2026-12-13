@@ -1,10 +1,12 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	orderContract "vibe_market/backend/contracts/order"
+	"vibe_market/backend/pkg/database"
 
 	"vibe_market/backend/services/catalog/internal/products/domain"
 )
@@ -23,7 +25,9 @@ func NewProductRepo(db *sql.DB) *ProductRepoPostgres {
 }
 
 func (r *ProductRepoPostgres) SelectByID(id int64, buyerID int64) (domain.ProductByID, error) {
-	row := r.db.QueryRow(`
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
+	row := r.db.QueryRowContext(dbCtx, `
 		SELECT p.id, p.category_id, p.seller_id, p.price, p.discount, p.name, p.description, p.available_count,
 			p.created_at, p.updated_at, s.name, s.avatar_url, c.category,
 			COALESCE((SELECT json_agg(pp.picture_url ORDER BY pp.id)
@@ -72,7 +76,7 @@ func (r *ProductRepoPostgres) SelectByID(id int64, buyerID int64) (domain.Produc
 	}
 
 	// отправлял ли он уже отзыв
-	row = r.db.QueryRow(`SELECT EXISTS (
+	row = r.db.QueryRowContext(dbCtx, `SELECT EXISTS (
 		SELECT 1 FROM product_review pr WHERE pr.product_id = $1 AND pr.buyer_id = $2
 	)`, id, buyerID)
 	if row.Err() != nil {

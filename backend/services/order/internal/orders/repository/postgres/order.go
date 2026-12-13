@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"vibe_market/backend/pkg/database"
 
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
@@ -67,6 +68,8 @@ func (r *OrderRepoPostgres) CreateOrderWithLimitsTx(
 	promoCode string,
 	limits domain.OrderLimits,
 ) (resultID int64, resultErrors []domain.ProductBasketError, resultErr error) {
+	ctx, cancelDB := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelDB()
 	if r.pickupClient == nil || r.catalogClient == nil || r.stockClient == nil {
 		return 0, nil, errors.New("checkout gRPC clients are not configured")
 	}
@@ -292,6 +295,8 @@ func (r *OrderRepoPostgres) CreateOrderWithLimitsTx(
 }
 
 func (r *OrderRepoPostgres) insertStockJournal(ctx context.Context, operationID string, requestItems []byte) error {
+	ctx, cancelDB := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelDB()
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin stock journal tx: %w", err)
@@ -353,6 +358,8 @@ func (r *OrderRepoPostgres) reconcileOnce(ctx context.Context) error {
 }
 
 func (r *OrderRepoPostgres) claimStockOperation(ctx context.Context) (stockOperation, error) {
+	ctx, cancelDB := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelDB()
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return stockOperation{}, err
@@ -391,16 +398,20 @@ func (r *OrderRepoPostgres) claimStockOperation(ctx context.Context) (stockOpera
 }
 
 func (r *OrderRepoPostgres) releaseStockLease(ctx context.Context, operation stockOperation, status string, failed bool) error {
+	dbCtx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	var err error
 	if failed {
-		_, err = r.db.ExecContext(ctx, `UPDATE stock_operation_journal SET lease_until = NULL, next_attempt_at = NOW() + LEAST(INTERVAL '5 minutes', INTERVAL '2 seconds' * (attempts + 1)), updated_at = NOW() WHERE operation_id = $1 AND decision = $2 AND attempts = $3`, operation.OperationID, operation.Decision, operation.Attempt)
+		_, err = r.db.ExecContext(dbCtx, `UPDATE stock_operation_journal SET lease_until = NULL, next_attempt_at = NOW() + LEAST(INTERVAL '5 minutes', INTERVAL '2 seconds' * (attempts + 1)), updated_at = NOW() WHERE operation_id = $1 AND decision = $2 AND attempts = $3`, operation.OperationID, operation.Decision, operation.Attempt)
 	} else {
-		_, err = r.db.ExecContext(ctx, `UPDATE stock_operation_journal SET stock_status = $1, lease_until = NULL, next_attempt_at = NOW(), updated_at = NOW() WHERE operation_id = $2 AND decision = $3 AND attempts = $4`, status, operation.OperationID, operation.Decision, operation.Attempt)
+		_, err = r.db.ExecContext(dbCtx, `UPDATE stock_operation_journal SET stock_status = $1, lease_until = NULL, next_attempt_at = NOW(), updated_at = NOW() WHERE operation_id = $2 AND decision = $3 AND attempts = $4`, status, operation.OperationID, operation.Decision, operation.Attempt)
 	}
 	return err
 }
 
 func (repo *OrderRepoPostgres) SelectByProductIDAndBuyerID(productID int64, buyerID int64) ([]domain.Order, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	query := `
 		SELECT o.id, o.buyer_id, o.order_status_id, o.promocode_id,
 		       o.pickup_point_id, o.created_at, o.updated_at
@@ -410,7 +421,7 @@ func (repo *OrderRepoPostgres) SelectByProductIDAndBuyerID(productID int64, buye
 			WHERE op.order_id = o.id AND op.product_id = $1
 		);
 	`
-	rows, err := repo.db.Query(query, productID, buyerID)
+	rows, err := repo.db.QueryContext(dbCtx, query, productID, buyerID)
 	if err != nil {
 		return nil, err
 	}
@@ -432,6 +443,8 @@ func (repo *OrderRepoPostgres) SelectByProductIDAndBuyerID(productID int64, buye
 }
 
 func (r *OrderRepoPostgres) SelectProductSales(ctx context.Context) ([]orderContract.ProductSales, error) {
+	dbCtx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	query := `
 		SELECT op.product_id, SUM(op.count)
 		FROM order_product op
@@ -440,7 +453,7 @@ func (r *OrderRepoPostgres) SelectProductSales(ctx context.Context) ([]orderCont
 		GROUP BY op.product_id
 		ORDER BY op.product_id;
 	`
-	rows, err := r.db.QueryContext(ctx, query)
+	rows, err := r.db.QueryContext(dbCtx, query)
 	if err != nil {
 		return nil, err
 	}

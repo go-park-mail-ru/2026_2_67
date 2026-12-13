@@ -1,9 +1,11 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
+	"vibe_market/backend/pkg/database"
 	"vibe_market/backend/services/catalog/internal/categories/domain"
 )
 
@@ -16,6 +18,8 @@ func NewCategoryRepo(db *sql.DB) *CategoryRepoPostgres {
 }
 
 func (repo *CategoryRepoPostgres) Search(params domain.CategoriesSearchParams) ([]domain.Category, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	switch params.SortBy {
 	case domain.SortByNew, domain.SortByPopular:
 	default:
@@ -97,10 +101,10 @@ func (repo *CategoryRepoPostgres) Search(params domain.CategoriesSearchParams) (
 	if params.Limit != 0 {
 		args = append(args, params.Limit)
 		query += fmt.Sprintf(" LIMIT $%d;", len(args))
-		rows, err = repo.db.Query(query, args...)
+		rows, err = repo.db.QueryContext(dbCtx, query, args...)
 	} else {
 		query += ";"
-		rows, err = repo.db.Query(query, args...)
+		rows, err = repo.db.QueryContext(dbCtx, query, args...)
 	}
 	if err != nil {
 		return []domain.Category{}, err
@@ -125,6 +129,8 @@ func (repo *CategoryRepoPostgres) Search(params domain.CategoriesSearchParams) (
 }
 
 func (repo *CategoryRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.Category, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	queryText := `
 		SELECT id, category, picture_url
 		FROM category
@@ -136,7 +142,7 @@ func (repo *CategoryRepoPostgres) SearchByQuery(query string, limit uint) ([]dom
 		args = append(args, limit)
 	}
 
-	rows, err := repo.db.Query(queryText, args...)
+	rows, err := repo.db.QueryContext(dbCtx, queryText, args...)
 	if err != nil {
 		return []domain.Category{}, fmt.Errorf("search categories by query: %w", err)
 	}

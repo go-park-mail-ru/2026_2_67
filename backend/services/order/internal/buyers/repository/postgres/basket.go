@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"vibe_market/backend/pkg/database"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -39,7 +40,9 @@ func (r *BasketRepoPostgres) ensureBuyerExists(buyerID int64) error {
 }
 
 func (r *BasketRepoPostgres) ensureBasketExists(buyerID int64) error {
-	_, err := r.db.Exec("INSERT INTO basket (buyer_id) VALUES ($1) ON CONFLICT (buyer_id) DO NOTHING;", buyerID)
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
+	_, err := r.db.ExecContext(dbCtx, "INSERT INTO basket (buyer_id) VALUES ($1) ON CONFLICT (buyer_id) DO NOTHING;", buyerID)
 	if err != nil {
 		return fmt.Errorf("создание корзины: %w", err)
 	}
@@ -53,7 +56,9 @@ func (r *BasketRepoPostgres) GetBasket(buyerID int64) (domain.BasketSummary, err
 	if err := r.ensureBasketExists(buyerID); err != nil {
 		return domain.BasketSummary{}, err
 	}
-	rows, err := r.db.Query(`SELECT bp.product_id, bp.count FROM basket b
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
+	rows, err := r.db.QueryContext(dbCtx, `SELECT bp.product_id, bp.count FROM basket b
 		JOIN basket_product bp ON bp.basket_id = b.id
 		WHERE b.buyer_id = $1 ORDER BY bp.created_at, bp.product_id`, buyerID)
 	if err != nil {
@@ -129,8 +134,10 @@ func (r *BasketRepoPostgres) AddProduct(buyerID int64, productID int64, count in
 	if err := r.ensureBasketExists(buyerID); err != nil {
 		return err
 	}
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	var currentCount int
-	err = r.db.QueryRow(`SELECT bp.count FROM basket b JOIN basket_product bp ON bp.basket_id = b.id
+	err = r.db.QueryRowContext(dbCtx, `SELECT bp.count FROM basket b JOIN basket_product bp ON bp.basket_id = b.id
 		WHERE b.buyer_id = $1 AND bp.product_id = $2`, buyerID, productID).Scan(&currentCount)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("проверка количества в корзине: %w", err)
@@ -138,7 +145,7 @@ func (r *BasketRepoPostgres) AddProduct(buyerID int64, productID int64, count in
 	if currentCount+count > int(response.Products[0].AvailableCount) {
 		return domain.ErrCountExceeded
 	}
-	_, err = r.db.Exec(`INSERT INTO basket_product (basket_id, product_id, count)
+	_, err = r.db.ExecContext(dbCtx, `INSERT INTO basket_product (basket_id, product_id, count)
 		SELECT b.id, $2, $3 FROM basket b WHERE b.buyer_id = $1
 		ON CONFLICT (basket_id, product_id)
 		DO UPDATE SET count = basket_product.count + EXCLUDED.count, updated_at = NOW()`, buyerID, productID, count)
@@ -155,8 +162,10 @@ func (r *BasketRepoPostgres) UpdateProductCount(buyerID int64, productID int64, 
 	if err := r.ensureBuyerExists(buyerID); err != nil {
 		return err
 	}
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	var exists int
-	err := r.db.QueryRow(`SELECT 1 FROM basket b JOIN basket_product bp ON bp.basket_id = b.id
+	err := r.db.QueryRowContext(dbCtx, `SELECT 1 FROM basket b JOIN basket_product bp ON bp.basket_id = b.id
 		WHERE b.buyer_id = $1 AND bp.product_id = $2`, buyerID, productID).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ErrProductNotFoundInBasket
@@ -174,15 +183,17 @@ func (r *BasketRepoPostgres) UpdateProductCount(buyerID int64, productID int64, 
 	if count > int(response.Products[0].AvailableCount) {
 		return domain.ErrCountExceeded
 	}
+	writeCtx, cancelWrite := database.Timeout(context.Background())
+	defer cancelWrite()
 	if count == 0 {
-		_, err = r.db.Exec(`DELETE FROM basket_product WHERE basket_id = (SELECT id FROM basket WHERE buyer_id = $1)
+		_, err = r.db.ExecContext(writeCtx, `DELETE FROM basket_product WHERE basket_id = (SELECT id FROM basket WHERE buyer_id = $1)
 			AND product_id = $2`, buyerID, productID)
 		if err != nil {
 			return fmt.Errorf("удаление товара из корзины: %w", err)
 		}
 		return nil
 	}
-	_, err = r.db.Exec(`UPDATE basket_product SET count = $3, updated_at = NOW()
+	_, err = r.db.ExecContext(writeCtx, `UPDATE basket_product SET count = $3, updated_at = NOW()
 		WHERE basket_id = (SELECT id FROM basket WHERE buyer_id = $1) AND product_id = $2`, buyerID, productID, count)
 	if err != nil {
 		return fmt.Errorf("обновление товара в корзине: %w", err)

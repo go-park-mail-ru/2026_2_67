@@ -5,11 +5,14 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"vibe_market/backend/pkg/database"
 
 	authContract "vibe_market/backend/contracts/auth"
 )
 
 func (r *BuyerRepoPostgres) Nearest(ctx context.Context, latitude, longitude float64) (*authContract.PickupPoint, error) {
+	dbCtx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	const query = `
 		SELECT user_id, longitude, latitude, start_time::text, end_time::text
 		FROM auth.pickup_point
@@ -17,7 +20,7 @@ func (r *BuyerRepoPostgres) Nearest(ctx context.Context, latitude, longitude flo
 		LIMIT 1`
 
 	var pickupPoint authContract.PickupPoint
-	err := r.db.QueryRowContext(ctx, query, latitude, longitude).Scan(
+	err := r.db.QueryRowContext(dbCtx, query, latitude, longitude).Scan(
 		&pickupPoint.PickupPointID, &pickupPoint.Longitude, &pickupPoint.Latitude,
 		&pickupPoint.StartTime, &pickupPoint.EndTime,
 	)
@@ -54,7 +57,9 @@ func (r *BuyerRepoPostgres) ListByIDs(ctx context.Context, pickupPointIDs []int6
 }
 
 func (r *BuyerRepoPostgres) listPickupPoints(ctx context.Context, query string, args []any) ([]authContract.PickupPoint, error) {
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	dbCtx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
+	rows, err := r.db.QueryContext(dbCtx, query, args...)
 	if err != nil {
 		return nil, err
 	}

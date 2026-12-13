@@ -27,7 +27,7 @@ func (r *userRepoStub) InsertTx(c context.Context, e, p string) (authDomain.User
 	return r.insert(c, e, p)
 }
 func (r *userRepoStub) RollbackTx(context.Context)                                 { r.rollbacks++ }
-func (r *userRepoStub) CommitTx(context.Context)                                   { r.commits++ }
+func (r *userRepoStub) CommitTx(context.Context) error                             { r.commits++; return nil }
 func (r *userRepoStub) UpdateEmailByUserIDTx(context.Context, string, int64) error { return nil }
 func (r *userRepoStub) UpdatePasswordByUserID(id int64, p string) error {
 	return r.updatePassword(id, p)

@@ -1,9 +1,11 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"vibe_market/backend/pkg/database"
 	"vibe_market/backend/services/onlineconf/internal/domain"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -20,6 +22,8 @@ func NewConfigRepo(db *sql.DB) *ConfigRepoPostgres {
 }
 
 func (r *ConfigRepoPostgres) List(scope string, query string) ([]domain.Config, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const sqlQuery = `
 		SELECT id, key, scope, value_type, value, description, created_by, updated_by, created_at, updated_at
 		FROM onlineconf.oc_config
@@ -28,7 +32,7 @@ func (r *ConfigRepoPostgres) List(scope string, query string) ([]domain.Config, 
 		ORDER BY scope ASC, key ASC;
 	`
 
-	rows, err := r.db.Query(sqlQuery, scope, query)
+	rows, err := r.db.QueryContext(dbCtx, sqlQuery, scope, query)
 	if err != nil {
 		return nil, fmt.Errorf("list oc_config: %w", err)
 	}
@@ -64,6 +68,8 @@ func (r *ConfigRepoPostgres) List(scope string, query string) ([]domain.Config, 
 }
 
 func (r *ConfigRepoPostgres) GetByID(id int64) (domain.Config, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const sqlQuery = `
 		SELECT id, key, scope, value_type, value, description, created_by, updated_by, created_at, updated_at
 		FROM onlineconf.oc_config
@@ -72,7 +78,7 @@ func (r *ConfigRepoPostgres) GetByID(id int64) (domain.Config, error) {
 
 	var cfg domain.Config
 	var rawValue []byte
-	err := r.db.QueryRow(sqlQuery, id).Scan(
+	err := r.db.QueryRowContext(dbCtx, sqlQuery, id).Scan(
 		&cfg.ID,
 		&cfg.Key,
 		&cfg.Scope,
@@ -96,6 +102,8 @@ func (r *ConfigRepoPostgres) GetByID(id int64) (domain.Config, error) {
 }
 
 func (r *ConfigRepoPostgres) Create(cfg domain.Config) (domain.Config, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const sqlQuery = `
 		INSERT INTO onlineconf.oc_config (key, scope, value_type, value, description, created_by, updated_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $6)
@@ -104,7 +112,7 @@ func (r *ConfigRepoPostgres) Create(cfg domain.Config) (domain.Config, error) {
 
 	var created domain.Config
 	var rawValue []byte
-	err := r.db.QueryRow(
+	err := r.db.QueryRowContext(dbCtx,
 		sqlQuery,
 		cfg.Key,
 		cfg.Scope,
@@ -137,6 +145,8 @@ func (r *ConfigRepoPostgres) Create(cfg domain.Config) (domain.Config, error) {
 }
 
 func (r *ConfigRepoPostgres) Update(cfg domain.Config) (domain.Config, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const sqlQuery = `
 		UPDATE onlineconf.oc_config
 		SET value_type = $2,
@@ -150,7 +160,7 @@ func (r *ConfigRepoPostgres) Update(cfg domain.Config) (domain.Config, error) {
 
 	var updated domain.Config
 	var rawValue []byte
-	err := r.db.QueryRow(
+	err := r.db.QueryRowContext(dbCtx,
 		sqlQuery,
 		cfg.ID,
 		cfg.ValueType,
@@ -181,6 +191,8 @@ func (r *ConfigRepoPostgres) Update(cfg domain.Config) (domain.Config, error) {
 }
 
 func (r *ConfigRepoPostgres) Delete(id int64) (domain.Config, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const sqlQuery = `
 		DELETE FROM onlineconf.oc_config
 		WHERE id = $1
@@ -189,7 +201,7 @@ func (r *ConfigRepoPostgres) Delete(id int64) (domain.Config, error) {
 
 	var deleted domain.Config
 	var rawValue []byte
-	err := r.db.QueryRow(sqlQuery, id).Scan(
+	err := r.db.QueryRowContext(dbCtx, sqlQuery, id).Scan(
 		&deleted.ID,
 		&deleted.Key,
 		&deleted.Scope,

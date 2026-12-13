@@ -1,9 +1,11 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
+	"vibe_market/backend/pkg/database"
 	"vibe_market/backend/services/catalog/internal/sellers/domain"
 )
 
@@ -16,6 +18,8 @@ func NewSellerRepo(db *sql.DB) *SellerRepoPostgres {
 }
 
 func (r *SellerRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.Seller, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	queryText := `WITH q AS (
     	SELECT websearch_to_tsquery('ru', $1) AS query
 	)
@@ -30,7 +34,7 @@ func (r *SellerRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.S
 		args = append(args, limit)
 	}
 
-	rows, err := r.db.Query(queryText, args...)
+	rows, err := r.db.QueryContext(dbCtx, queryText, args...)
 	if err != nil {
 		return nil, fmt.Errorf("ошибка поиска продавцов: %w", err)
 	}
@@ -51,6 +55,8 @@ func (r *SellerRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.S
 }
 
 func (r *SellerRepoPostgres) Search(params domain.SellerSearchParams) ([]domain.Seller, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	conditions := make([]string, 0, 4)
 	args := make([]any, 0, 6)
 	addCondition := func(condition string, value any) {
@@ -105,7 +111,7 @@ func (r *SellerRepoPostgres) Search(params domain.SellerSearchParams) ([]domain.
 		fmt.Sprintf(` GROUP BY s.user_id ORDER BY COUNT(s.user_id) DESC, s.name ASC, s.user_id ASC OFFSET $%d LIMIT $%d;`,
 			len(args)-1, len(args))
 
-	rows, err := r.db.Query(query, args...)
+	rows, err := r.db.QueryContext(dbCtx, query, args...)
 	if err != nil {
 		return []domain.Seller{}, err
 	}

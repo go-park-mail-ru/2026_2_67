@@ -123,7 +123,9 @@ func (u *BuyerUsecase) PatchBuyer(dto PatchBuyerInDTO) (BuyerOutDTO, error) {
 	if err := u.buyerRepo.UpdateTx(ctx, buyer); err != nil {
 		return BuyerOutDTO{}, err
 	}
-	u.userRepo.CommitTx(ctx)
+	if err := u.userRepo.CommitTx(ctx); err != nil {
+		return BuyerOutDTO{}, err
+	}
 	return u.Buyer(dto.UserID)
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"vibe_market/backend/pkg/database"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -18,11 +19,13 @@ type Server struct{ db *sql.DB }
 func NewServer(db *sql.DB) *Server { return &Server{db: db} }
 
 func (s *Server) GetProducts(ctx context.Context, req *catalogContract.GetProductsRequest) (*catalogContract.GetProductsResponse, error) {
+	dbCtx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	result := &catalogContract.GetProductsResponse{Products: make([]catalogContract.Product, 0)}
 	if len(req.ProductIDs) == 0 {
 		return result, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.db.QueryContext(dbCtx, `
   SELECT p.id, p.name, COALESCE(p.description, ''), p.category_id, c.category,
          p.seller_id, s.name, s.avatar_url, p.available_count, p.price, p.discount,
 	         COALESCE(json_agg(pp.picture_url ORDER BY pp.created_at, pp.id) FILTER (WHERE pp.id IS NOT NULL), '[]'::json)
@@ -79,11 +82,13 @@ func scanPromocode(row scanner) (catalogContract.Promocode, error) {
 }
 
 func (s *Server) GetPromocode(ctx context.Context, req *catalogContract.GetPromocodeRequest) (*catalogContract.GetPromocodeResponse, error) {
+	dbCtx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	code := strings.TrimSpace(req.Code)
 	if code == "" {
 		return nil, status.Error(codes.InvalidArgument, "код промокода не указан")
 	}
-	p, err := scanPromocode(s.db.QueryRowContext(ctx, `SELECT id, code, available_category_id, discount, start_datetime, end_datetime FROM promocode WHERE UPPER(code) = UPPER($1) AND NOW() BETWEEN start_datetime AND end_datetime`, code))
+	p, err := scanPromocode(s.db.QueryRowContext(dbCtx, `SELECT id, code, available_category_id, discount, start_datetime, end_datetime FROM promocode WHERE UPPER(code) = UPPER($1) AND NOW() BETWEEN start_datetime AND end_datetime`, code))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "промокод не найден или истёк")
 	}
@@ -94,11 +99,13 @@ func (s *Server) GetPromocode(ctx context.Context, req *catalogContract.GetPromo
 }
 
 func (s *Server) GetPromocodes(ctx context.Context, req *catalogContract.GetPromocodesRequest) (*catalogContract.GetPromocodesResponse, error) {
+	dbCtx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	result := &catalogContract.GetPromocodesResponse{Promocodes: make([]catalogContract.Promocode, 0)}
 	if len(req.PromocodeIDs) == 0 {
 		return result, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, code, available_category_id, discount, start_datetime, end_datetime FROM promocode WHERE id = ANY($1)`, req.PromocodeIDs)
+	rows, err := s.db.QueryContext(dbCtx, `SELECT id, code, available_category_id, discount, start_datetime, end_datetime FROM promocode WHERE id = ANY($1)`, req.PromocodeIDs)
 	if err != nil {
 		return nil, status.Error(codes.Internal, "не удалось получить промокоды")
 	}

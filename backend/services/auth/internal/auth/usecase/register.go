@@ -66,7 +66,7 @@ func (u *AuthUsecaseImpl) Register(dto RegisterInDTO) (RegisterOutDTO, error) {
 			emailErrMsg = domain.ErrEmailAlreadyExists.Error()
 		}
 
-		return RegisterOutDTO{EmailErrMsg: emailErrMsg}, domain.ErrEmailAlreadyExists
+		return RegisterOutDTO{EmailErrMsg: emailErrMsg}, err
 	}
 
 	// создание accessToken
@@ -108,7 +108,9 @@ func (u *AuthUsecaseImpl) Register(dto RegisterInDTO) (RegisterOutDTO, error) {
 		return RegisterOutDTO{}, ErrDataInvalid
 	}
 
-	u.userRepo.CommitTx(ctx)
+	if err := u.userRepo.CommitTx(ctx); err != nil {
+		return RegisterOutDTO{}, err
+	}
 
 	return RegisterOutDTO{UserID: user.UserID, AccessToken: accessToken, RefreshToken: refreshTokenRaw}, nil
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 	authContract "vibe_market/backend/contracts/auth"
+	"vibe_market/backend/pkg/database"
 	"vibe_market/backend/services/catalog/internal/products/domain"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -26,7 +27,9 @@ func (r *ProductReviewRepoPostgres) SetBuyerClient(client authContract.BuyerProf
 }
 
 func (r *ProductReviewRepoPostgres) Insert(pr domain.ProductReview) error {
-	_, err := r.db.Exec(`INSERT INTO product_review (buyer_id, product_id, review, rating) VALUES ($1, $2, $3, $4)`,
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
+	_, err := r.db.ExecContext(dbCtx, `INSERT INTO product_review (buyer_id, product_id, review, rating) VALUES ($1, $2, $3, $4)`,
 		pr.BuyerID, pr.ProductID, pr.Review, pr.Rating)
 
 	if err != nil {
@@ -79,6 +82,8 @@ func reviewCursorCondition(sortBy domain.ProductReviewSortBy, cursor *domain.Pro
 }
 
 func (r *ProductReviewRepoPostgres) SelectByProductID(ctx context.Context, params domain.ProductReviewsParams) (domain.ProductReviewsPage, error) {
+	dbCtx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	if r.buyerClient == nil {
 		return domain.ProductReviewsPage{}, errors.New("клиент Auth для профилей покупателей не настроен")
 	}
@@ -99,7 +104,7 @@ func (r *ProductReviewRepoPostgres) SelectByProductID(ctx context.Context, param
 		LIMIT $2
 	`, cursorClause, reviewSortOrderBy(params.SortBy))
 
-		rows, err := r.db.QueryContext(ctx, query, args...)
+		rows, err := r.db.QueryContext(dbCtx, query, args...)
 		if err != nil {
 			return domain.ProductReviewsPage{}, err
 		}
@@ -163,9 +168,11 @@ func (r *ProductReviewRepoPostgres) SelectByProductID(ctx context.Context, param
 }
 
 func (r *ProductReviewRepoPostgres) SelectByProductIDAndBuyerID(ctx context.Context, productID, buyerID int64) (domain.ProductReview, error) {
+	dbCtx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	var pr domain.ProductReview
 	err := r.db.QueryRowContext(
-		ctx,
+		dbCtx,
 		`SELECT buyer_id, product_id, review, rating, created_at, updated_at
 		 FROM product_review
 		 WHERE product_id = $1 AND buyer_id = $2`,
@@ -181,9 +188,11 @@ func (r *ProductReviewRepoPostgres) SelectByProductIDAndBuyerID(ctx context.Cont
 }
 
 func (r *ProductReviewRepoPostgres) Update(ctx context.Context, pr domain.ProductReview) (domain.ProductReview, error) {
+	dbCtx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	var updated domain.ProductReview
 	err := r.db.QueryRowContext(
-		ctx,
+		dbCtx,
 		`UPDATE product_review
 		 SET review = $3, rating = $4
 		 WHERE product_id = $1 AND buyer_id = $2

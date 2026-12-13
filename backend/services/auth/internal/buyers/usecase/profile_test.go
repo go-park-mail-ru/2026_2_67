@@ -43,11 +43,12 @@ func (r *userRepo) RollbackTx(ctx context.Context) {
 	}
 	r.rollbacks++
 }
-func (r *userRepo) CommitTx(ctx context.Context) {
+func (r *userRepo) CommitTx(ctx context.Context) error {
 	if ctx != r.ctx {
 		panic("unexpected context")
 	}
 	r.commits++
+	return nil
 }
 func (r *userRepo) UpdateEmailByUserIDTx(ctx context.Context, email string, id int64) error {
 	if ctx != r.ctx {

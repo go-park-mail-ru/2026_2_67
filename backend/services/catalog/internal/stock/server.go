@@ -10,6 +10,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"vibe_market/backend/pkg/database"
 
 	stockContract "vibe_market/backend/contracts/stock"
 
@@ -97,6 +98,8 @@ func readSnapshot(row *sql.Row, quantity int64) (productSnapshot, error) {
 }
 
 func (s *Server) Reserve(ctx context.Context, request *stockContract.ReserveRequest) (*stockContract.ReserveResponse, error) {
+	ctx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	if request == nil || strings.TrimSpace(request.OperationID) == "" {
 		return nil, status.Error(codes.InvalidArgument, "operation_id обязателен")
 	}
@@ -212,6 +215,8 @@ func loadSnapshots(ctx context.Context, tx *sql.Tx, operationID string) ([]*stoc
 }
 
 func (s *Server) transition(ctx context.Context, operationID, target string) (*stockContract.OperationResponse, error) {
+	ctx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	if strings.TrimSpace(operationID) == "" {
 		return nil, status.Error(codes.InvalidArgument, "operation_id обязателен")
 	}
@@ -303,6 +308,8 @@ func (s *Server) Cancel(ctx context.Context, request *stockContract.OperationReq
 	return s.transition(ctx, request.OperationID, cancelled)
 }
 func (s *Server) Status(ctx context.Context, request *stockContract.OperationRequest) (*stockContract.OperationResponse, error) {
+	ctx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	if request == nil || strings.TrimSpace(request.OperationID) == "" {
 		return nil, status.Error(codes.InvalidArgument, "operation_id обязателен")
 	}

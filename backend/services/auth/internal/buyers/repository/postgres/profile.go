@@ -5,11 +5,14 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"vibe_market/backend/pkg/database"
 
 	authContract "vibe_market/backend/contracts/auth"
 )
 
 func (r *BuyerRepoPostgres) SelectProfiles(ctx context.Context, buyerIDs []int64) ([]authContract.BuyerProfile, error) {
+	dbCtx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	if len(buyerIDs) == 0 {
 		return []authContract.BuyerProfile{}, nil
 	}
@@ -25,7 +28,7 @@ func (r *BuyerRepoPostgres) SelectProfiles(ctx context.Context, buyerIDs []int64
 		FROM auth.buyer
 		WHERE user_id IN (%s)
 		ORDER BY user_id`, strings.Join(placeholders, ", "))
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.QueryContext(dbCtx, query, args...)
 	if err != nil {
 		return nil, err
 	}

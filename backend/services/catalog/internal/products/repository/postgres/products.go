@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	orderContract "vibe_market/backend/contracts/order"
+	"vibe_market/backend/pkg/database"
 	"vibe_market/backend/services/catalog/internal/products/domain"
 	sellerDomain "vibe_market/backend/services/catalog/internal/sellers/domain"
 )
@@ -18,7 +19,9 @@ func isFloatInvalid(n float64) bool {
 }
 
 func (r *ProductRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.ProductSearchResult, error) {
-	rows, err := r.db.Query(`
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
+	rows, err := r.db.QueryContext(dbCtx, `
 		WITH search_query AS (
 			SELECT websearch_to_tsquery('ru', $1) AS query
 		)
@@ -105,6 +108,8 @@ func sortingBySortBy(sortBy domain.SortByType) string {
 }
 
 func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain.ProductsPage, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	switch params.SortBy {
 	case domain.SortByNew, domain.SortByAscPrice, domain.SortByDescPrice,
 		domain.SortByBuyCount, domain.SortByDescRating, domain.SortByAscRating:
@@ -175,7 +180,7 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 		) reviews ON TRUE
 		WHERE ` + strings.Join(conditions, " AND ")
 	var priceResultMin, priceResultMax int
-	if err := r.db.QueryRow(priceQuery, args...).Scan(&priceResultMin, &priceResultMax); err != nil {
+	if err := r.db.QueryRowContext(dbCtx, priceQuery, args...).Scan(&priceResultMin, &priceResultMax); err != nil {
 		return domain.ProductsPage{}, fmt.Errorf("search product price range: %w", err)
 	}
 
@@ -231,7 +236,7 @@ func (r *ProductRepoPostgres) Search(params domain.ProductsSearchParams) (domain
 	query += " ORDER BY " + sortingBySortBy(params.SortBy)
 	query += fmt.Sprintf(" LIMIT $%d", len(args))
 
-	rows, err := r.db.Query(query, args...)
+	rows, err := r.db.QueryContext(dbCtx, query, args...)
 	if err != nil {
 		return domain.ProductsPage{}, fmt.Errorf("search products: %w", err)
 	}

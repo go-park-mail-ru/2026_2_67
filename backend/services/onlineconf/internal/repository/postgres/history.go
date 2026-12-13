@@ -1,9 +1,11 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"vibe_market/backend/pkg/database"
 	"vibe_market/backend/services/onlineconf/internal/domain"
 )
 
@@ -23,12 +25,14 @@ func nullableJSONB(raw json.RawMessage) any {
 }
 
 func (r *HistoryRepoPostgres) Create(entry domain.HistoryEntry) error {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const sqlQuery = `
 		INSERT INTO onlineconf.oc_history (entity_type, entity_id, entity_key, scope, action, old_value, new_value, changed_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 	`
 
-	_, err := r.db.Exec(
+	_, err := r.db.ExecContext(dbCtx,
 		sqlQuery,
 		entry.EntityType,
 		entry.EntityID,
@@ -47,6 +51,8 @@ func (r *HistoryRepoPostgres) Create(entry domain.HistoryEntry) error {
 }
 
 func (r *HistoryRepoPostgres) List(entityType string, entityID int64, limit int) ([]domain.HistoryEntry, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const sqlQuery = `
 		SELECT id, entity_type, entity_id, entity_key, scope, action, old_value, new_value, changed_by, created_at
 		FROM onlineconf.oc_history
@@ -56,7 +62,7 @@ func (r *HistoryRepoPostgres) List(entityType string, entityID int64, limit int)
 		LIMIT $3;
 	`
 
-	rows, err := r.db.Query(sqlQuery, entityType, entityID, limit)
+	rows, err := r.db.QueryContext(dbCtx, sqlQuery, entityType, entityID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list oc_history: %w", err)
 	}
