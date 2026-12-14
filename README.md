@@ -11,12 +11,8 @@ Backend репозиторий команды 67. Проект Ozon
 - [Документация базы данных](db/docs/README.md)
 - [ДЗ №3 по СУБД. Запуск, обоснование настроек, проверки и pgBadger](db/hw3/README.md)
 
-## Учебный стенд PostgreSQL 18
+## Запуск
 
-В Linux выполните команду из корня проекта. При первом запуске она создаёт .env.hw3, собирает образы, запускает сервисы и проверяет доступность API, Prometheus и Grafana.
-
-```bash
-db/hw3/start.sh
-```
-
-API доступен на http://127.0.0.1:18081, Grafana на http://127.0.0.1:18051. Для загрузки начальных медиа используйте `db/hw3/compose --profile tools run --rm media`.
+Заполните `.env` по [инструкции](db/hw3/README.md) и выполните `docker compose up -d --build`.
+По умолчанию API доступен на http://127.0.0.1:8080, Grafana на http://127.0.0.1:8051.
+Для загрузки начальных медиа используйте `docker compose --profile tools run --rm media`.

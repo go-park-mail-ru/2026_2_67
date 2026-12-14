@@ -1,5 +1,0 @@
-#!/bin/sh
-set -eu
-cd "$(dirname "$0")/../.."
-export COMPOSE_PARALLEL_LIMIT=2
-exec docker compose -f compose.hw3.yaml -p hw3pg18 --env-file .env.hw3 "$@"

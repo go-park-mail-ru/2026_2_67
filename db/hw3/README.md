@@ -1,34 +1,22 @@
 # ДЗ №3. Администрирование PostgreSQL в Vibe Market
 
-## Запуск на учебном стенде
+## Запуск
 
-Ветка основана на dev (b995c4d). В ней есть микросервисы, метрики, поиск pg_textsearch и обновление статуса заказа. Команда db/hw3/compose явно выбирает compose.hw3.yaml и проект hw3pg18. Для учебного запуска используйте отдельный каталог. Штатный docker-compose.yaml обслуживает dev. Пуш db_hw3 не запускает деплой dev.
+Для ДЗ и dev используется один docker-compose.yaml. Выполняйте команды из корня проекта.
+Для нового стенда скопируйте .env.example в .env и замените все секреты. На dev сохраните текущий .env и сделайте резервную копию БД до слияния. Проверьте PostgreSQL 18, DB_USER=postgres, DB_NAME=vibe_market и стандартные имена схем.
 
-PostgreSQL 18 хранит данные в /var/lib/postgresql/18/docker на томе проекта. В shared_preload_libraries загружаются pg_textsearch, pg_stat_statements и auto_explain. У каталога после поисковых миграций идёт миграция прав 000020. Для первичной сборки нужны доступ к Docker Hub, пакетам Debian, Go и GitHub, а также свободные локальные порты 18025, 18050, 18051, 18081, 18090 и 18091.
-
-Команды выполняются из корня ветки db_hw3 в Linux с Docker Compose v2+, Bash, OpenSSL, curl и Python 3. Для первого запуска нужен отдельный проект Compose с новым томом PostgreSQL 18. Скрипт создаёт .env.hw3 с независимыми случайными паролями и JWT-секретом, доступными владельцу. При повторном запуске используйте тот же файл. Переменные текущей оболочки имеют приоритет над файлом, поэтому запускайте из чистой сессии.
-
-```bash
-db/hw3/start.sh
-db/hw3/compose logs auth catalog order onlineconf | grep 'PostgreSQL:'
-curl -fsS http://127.0.0.1:18081/api/v1/products/4
-```
-
-Скрипт start.sh дожидается ответа API, Prometheus и Grafana и выводит список расширений PostgreSQL. У четырёх migrate-контейнеров ожидается Exited (0). Команда db/hw3/compose down останавливает стенд с сохранением томов. На сервере с доступом к репозиторию получите ветку в отдельном каталоге после публикации.
+Задайте в .env четыре разных пароля AUTH_DB_PASSWORD, CATALOG_DB_PASSWORD, ORDER_DB_PASSWORD и ONLINECONF_DB_PASSWORD. Для каждого нового пароля выполните `openssl rand -hex 24`. Сохраните действующий DB_PASSWORD. После слияния в dev сборку и запуск выполняет GitHub Actions.
 
 ```bash
-git clone --branch db_hw3 --single-branch git@github.com:go-park-mail-ru/2026_2_67.git ~/vibe-hw3
-cd ~/vibe-hw3
-db/hw3/start.sh
+docker compose config -q
+docker compose up -d --build
+docker compose ps -a
+docker compose logs auth catalog order onlineconf | grep 'PostgreSQL:'
+curl -fsS http://127.0.0.1:8080/api/v1/products/4
 db/hw3/diagnostics.sh
 ```
 
-Команда диагностики сохраняет отчёт на машине, где её запустили. Для просмотра на ноутбуке скопируйте его с сервера командой `scp user@server:~/vibe-hw3/pgbadger.html .`.
- Для доступа к удалённому стенду с ноутбука пробросьте порты через SSH.
-
-```bash
-ssh -N -L 18081:127.0.0.1:18081 -L 18050:127.0.0.1:18050 -L 18051:127.0.0.1:18051 user@server
-```
+Контейнер db-setup применяет настройки ролей и расширений на новом и существующем томе перед миграциями. Для него и четырёх миграторов ожидается Exited (0). Диагностика сохраняет pgbadger.html в корне проекта. Для остановки с сохранением данных используйте `docker compose down`.
 
 ## Архитектура и бюджет соединений
 
@@ -57,7 +45,7 @@ ssh -N -L 18081:127.0.0.1:18081 -L 18050:127.0.0.1:18050 -L 18051:127.0.0.1:1805
 - vibe_order ведёт корзины, позиции заказов и журнал резервов. Триггер вставляет уведомление. Updater под этой же ролью обновляет статус заказа. Ручка смены статуса также обновляет updated_at.
 - vibe_onlineconf управляет конфигурацией и флагами, читает администраторов, добавляет и читает историю. Для BIGSERIAL нужен USAGE на трёх последовательностях. Остальные генерируемые ключи используют IDENTITY.
 
-Compose подаёт процессам только нужные переменные. Для этого стенда сохраните имена postgres, vibe_market и стандартные схемы из db/hw3/env.example. На уже заполненном томе init-скрипты автоматически не выполняются. Для переноса на существующую БД требуется отдельное согласованное применение скриптов ролей, расширения и миграций с учётом версии сервера.
+Compose передаёт сервисам только нужные переменные окружения.
 
 Для внутренних gRPC-вызовов Compose передаёт адреса passthrough:///auth:9082 и аналогичные. Имена сервисов разрешаются при подключении через Docker DNS. Это устранило задержку первого обращения к корзине на локальном стенде.
 
@@ -69,23 +57,23 @@ Compose подаёт процессам только нужные перемен
 
 ```bash
 for q in Apple "O'Reilly" "книга'; --"; do
-  curl -fsSG http://127.0.0.1:18081/api/v1/products/search --data-urlencode "query=$q" -d limit=2
+  curl -fsSG http://127.0.0.1:8080/api/v1/products/search --data-urlencode "query=$q" -d limit=2
 done
 ```
 
 Во время серии запросов в одном терминале наблюдайте CPU в процентах, RAM в MiB и NET I/O (полученные / отправленные байты с запуска) для каждого контейнера. Сравните показания до и во время нагрузки. Разность сетевых счётчиков за интервал, делённая на его длину, даёт байты/с.
 
 ```bash
-docker stats $(db/hw3/compose ps -q app auth catalog order onlineconf order-status-updater db)
+docker stats $(docker compose ps -q app auth catalog order onlineconf order-status-updater db)
 ```
 
 Во втором терминале выполните серию запросов. В третьем запустите диагностику.
 
 ```bash
-seq 1 400 | xargs -P 4 -I{} sh -c 'curl -fsS -o /dev/null http://127.0.0.1:18081/api/v1/products/4 && sleep 0.1'
+seq 1 400 | xargs -P 4 -I{} sh -c 'curl -fsS -o /dev/null http://127.0.0.1:8080/api/v1/products/4 && sleep 0.1'
 ```
 
-В Grafana (localhost:18051, admin и GRAFANA_PASSWORD из .env.hw3) выберите сервис app на панели RPS. В Prometheus (localhost:18050) запрос ниже показывает входящие HTTP-запросы в секунду за минуту. Фильтр шлюза исключает двойной учёт проксируемых обращений. Prometheus собирает данные раз в 5 с. Для фонового updater частоту и количество изменённых строк видно в логах.
+В Grafana (localhost:8051, admin и GRAFANA_PASSWORD из .env) выберите сервис app на панели RPS. В Prometheus (localhost:8050) запрос ниже показывает входящие HTTP-запросы в секунду за минуту. Фильтр шлюза исключает двойной учёт проксируемых обращений. Prometheus собирает данные раз в 5 с. Для фонового updater частоту и количество изменённых строк видно в логах.
 
 ```promql
 sum(rate(http_requests_total{service="app"}[1m]))
@@ -95,12 +83,12 @@ sum(rate(http_requests_total{service="app"}[1m]))
 
 ```bash
 db/hw3/diagnostics.sh
-db/hw3/compose logs --tail 8 order-status-updater
+docker compose logs --tail 8 order-status-updater
 ```
 
 Скрипт показывает настройки с sourcefile и pending_restart, HBA, активность и статистику pg_stat_statements. Он проверяет ожидаемые SQLSTATE и завершает работу с ошибкой при расхождении. Под vibe_catalog удаление из category запрещено (42501). statement_timeout 2 с прерывает трёхсекундное ожидание (57014), оставляя время до клиентского предела. lock_timeout 400 мс ограничивает ожидание занятой блокировки пятой частью бюджета SQL (55P03). Вторая сессия удерживает транзакционную advisory-блокировку пять секунд, затем освобождает её откатом. Ошибки возвращаются из драйвера, транзакции откатываются, обработчики возвращают ошибку запроса. Для незавершённых резервов order использует журнал и фоновую сверку.
 
-Порог медленного запроса 150 мс соответствует 15% целевого времени поиска. С 250 мс (четверть бюджета) auto_explain добавляет план. Скрипт запускает чтение с задержкой 350 мс, показывает строки лога и строит pgbadger.html в корне. Команда pgBadger с форматом stderr и соответствующим префиксом находится в конце diagnostics.sh. Файл отчёта хранится локально. logging_collector пишет в PGDATA/log, ежедневная ротация по дню недели повторно использует семь файлов. Для небольшого учебного трафика ротация по размеру отключена. После изменения preload-модулей или max_connections выполните db/hw3/compose restart db и повторно проверьте настройки.
+Порог медленного запроса 150 мс соответствует 15% целевого времени поиска. С 250 мс (четверть бюджета) auto_explain добавляет план. Скрипт запускает чтение с задержкой 350 мс, показывает строки лога и строит pgbadger.html в корне. Команда pgBadger с форматом stderr и соответствующим префиксом находится в конце diagnostics.sh. Файл отчёта хранится локально. logging_collector пишет в PGDATA/log, ежедневная ротация по дню недели повторно использует семь файлов. Для небольшого учебного трафика ротация по размеру отключена. После изменения preload-модулей или max_connections выполните docker compose restart db и повторно проверьте настройки.
 
 ## Проверенный сценарий оформления
 
@@ -117,7 +105,7 @@ def api(path, body=None, token=None):
     if token:
         headers["Authorization"] = "Bearer " + token
     data = json.dumps(body).encode() if body else None
-    request = Request("http://127.0.0.1:18081/api/v1" + path, data, headers)
+    request = Request("http://127.0.0.1:8080/api/v1" + path, data, headers)
     with urlopen(request, timeout=10) as response:
         print(path, response.status)
         return json.loads(response.read() or b"{}")
@@ -132,7 +120,7 @@ api(basket + "/products", {"productId": 4, "count": 1}, token)
 api(basket, token=token)
 order = api("/orders/", {"pickupPointId": 6}, token)
 print(order)
-status = Request(f"http://127.0.0.1:18081/api/v1/orders/{order['orderId']}/status/2",
+status = Request(f"http://127.0.0.1:8080/api/v1/orders/{order['orderId']}/status/2",
                  headers={"Authorization": "Bearer " + token}, method="PATCH")
 with urlopen(status, timeout=10) as response:
     print("Смена статуса", response.status)
@@ -143,14 +131,14 @@ PY
 Через несколько секунд проверьте решение и результат фонового подтверждения резерва.
 
 ```bash
-db/hw3/compose exec -T -u postgres db psql -d vibe_market -c 'SELECT order_id, decision, stock_status FROM "order".stock_operation_journal ORDER BY order_id DESC LIMIT 5'
+docker compose exec -T -u postgres db psql -d vibe_market -c 'SELECT order_id, decision, stock_status FROM "order".stock_operation_journal ORDER BY order_id DESC LIMIT 5'
 ```
 
 Документация PostgreSQL 18 — [таймауты](https://www.postgresql.org/docs/18/runtime-config-client.html), [HBA](https://www.postgresql.org/docs/18/auth-pg-hba-conf.html), [auto_explain](https://www.postgresql.org/docs/18/auto-explain.html).
 
 ## Проверка на локальном стенде 17 декабря 2026 года
 
-Сборка из файлов Git с новым .env.hw3 и пустым томом запустила PostgreSQL 18.7 с pg_textsearch 1.6.0 и pg_stat_statements 1.12. Все четыре мигратора завершились с кодом 0. Повторный запуск сохранил первый заказ. Поиск товаров, категорий и продавцов, регистрация, корзина, оформление, обновление статуса и история заказов вернули HTTP 200. Обе записи журнала получили статус committed.
+До объединения Compose сборка с новым файлом окружения и пустым томом запустила PostgreSQL 18.7 с pg_textsearch 1.6.0 и pg_stat_statements 1.12. Все четыре мигратора завершились с кодом 0. Повторный запуск сохранил первый заказ. Поиск товаров, категорий и продавцов, регистрация, корзина, оформление, обновление статуса и история заказов вернули HTTP 200. Обе записи журнала получили статус committed.
 
 Во время серии из 400 успешных чтений карточки товара Prometheus показал 6,84 запроса/с за минуту. Docker Stats в одной из выборок показал для PostgreSQL 4,05% CPU, 86,16 MiB RAM и 74,5 kB / 113 kB сетевого ввода и вывода с момента запуска контейнера.
 

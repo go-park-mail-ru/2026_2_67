@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-compose=db/hw3/compose
 admin() {
-    "$compose" exec -T -u postgres db psql -X -v ON_ERROR_STOP=1 -d vibe_market "$@"
+    docker compose exec -T -u postgres db psql -X -v ON_ERROR_STOP=1 -d vibe_market "$@"
 }
 catalog() {
-    "$compose" exec -T db sh -c 'PGPASSWORD="$CATALOG_DB_PASSWORD" exec psql -X -h db -U vibe_catalog -d vibe_market -v ON_ERROR_STOP=1 -v VERBOSITY=verbose "$@"' sh "$@"
+    docker compose exec -T db sh -c 'PGPASSWORD="$CATALOG_DB_PASSWORD" exec psql -X -h db -U vibe_catalog -d vibe_market -v ON_ERROR_STOP=1 -v VERBOSITY=verbose "$@"' sh "$@"
 }
 expect_error() {
     local output
@@ -45,11 +44,11 @@ done
 expect_error 55P03 'SELECT pg_advisory_xact_lock(6731)'
 wait "$holder"
 catalog -c 'SELECT id, name, pg_sleep(0.35) FROM catalog.product ORDER BY id LIMIT 1'
-"$compose" exec -T -u postgres db sh -ec '
+docker compose exec -T -u postgres db sh -ec '
 cd "$PGDATA"
 file=$(psql -XAt -d vibe_market -c "SELECT pg_current_logfile()")
 grep -E "ERROR:|duration:.*(plan:|pg_sleep)" "$file" | tail -12
 grep -A6 "user=vibe_catalog.*plan:" "$file" | tail -7
 pgbadger -f stderr --prefix "%t [%p]: user=%u,db=%d,app=%a,client=%h " -o /tmp/hw3.html "$file"
 '
-"$compose" cp db:/tmp/hw3.html ./pgbadger.html
+docker compose cp db:/tmp/hw3.html ./pgbadger.html
