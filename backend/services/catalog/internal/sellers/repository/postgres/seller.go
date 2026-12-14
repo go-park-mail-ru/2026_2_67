@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"vibe_market/backend/pkg/database"
+	"vibe_market/backend/services/catalog/internal/common"
 	"vibe_market/backend/services/catalog/internal/sellers/domain"
 )
 
@@ -18,8 +19,6 @@ func NewSellerRepo(db *sql.DB) *SellerRepoPostgres {
 }
 
 func (r *SellerRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.Seller, error) {
-	dbCtx, cancelDB := database.Timeout(context.Background())
-	defer cancelDB()
 	queryText := `WITH q AS (
     	SELECT websearch_to_tsquery('ru', $1) AS query
 	)
@@ -27,13 +26,15 @@ func (r *SellerRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.S
 	FROM seller s, q
 	WHERE s.fts @@ q.query
    		OR s.name ILIKE '%' || $1 || '%'
-	ORDER BY ts_rank(s.fts, q.query) DESC, s.user_id DESC`
+	ORDER BY ((coalesce(s.name, '') || ' ' || coalesce(s.description, '')) <@> to_bm25query($1, 'seller_search_bm25_idx')) + 0, s.user_id DESC`
 	args := []any{query}
 	if limit != 0 {
 		queryText += " LIMIT $2"
 		args = append(args, limit)
 	}
 
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	rows, err := r.db.QueryContext(dbCtx, queryText, args...)
 	if err != nil {
 		return nil, fmt.Errorf("ошибка поиска продавцов: %w", err)
@@ -55,8 +56,6 @@ func (r *SellerRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.S
 }
 
 func (r *SellerRepoPostgres) Search(params domain.SellerSearchParams) ([]domain.Seller, error) {
-	dbCtx, cancelDB := database.Timeout(context.Background())
-	defer cancelDB()
 	conditions := make([]string, 0, 4)
 	args := make([]any, 0, 6)
 	addCondition := func(condition string, value any) {
@@ -76,14 +75,14 @@ func (r *SellerRepoPostgres) Search(params domain.SellerSearchParams) ([]domain.
 		}
 	}
 	if params.Query != "" {
-		args = append(args, params.Query, "%"+params.Query+"%")
-		conditions = append(conditions, fmt.Sprintf("(p.fts @@ websearch_to_tsquery('ru', $%d) OR p.name ILIKE $%d)", len(args)-1, len(args)))
+		args = append(args, params.Query)
+		conditions = append(conditions, common.ProductSearchCondition(len(args), "p"))
 	}
 	if params.PriceMin != 0 {
-		addCondition(`p.price::BIGINT * (100 - p.discount) / 100 >= $%d`, params.PriceMin)
+		addCondition(`p.discounted_price >= $%d`, params.PriceMin)
 	}
 	if params.PriceMax != nil {
-		addCondition(`p.price::BIGINT * (100 - p.discount) / 100 <= $%d`, *params.PriceMax)
+		addCondition(`p.discounted_price <= $%d`, *params.PriceMax)
 	}
 	if params.RatingMin != 0 {
 		addCondition(`reviews.rating >= $%d`, params.RatingMin)
@@ -111,6 +110,8 @@ func (r *SellerRepoPostgres) Search(params domain.SellerSearchParams) ([]domain.
 		fmt.Sprintf(` GROUP BY s.user_id ORDER BY COUNT(s.user_id) DESC, s.name ASC, s.user_id ASC OFFSET $%d LIMIT $%d;`,
 			len(args)-1, len(args))
 
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	rows, err := r.db.QueryContext(dbCtx, query, args...)
 	if err != nil {
 		return []domain.Seller{}, err

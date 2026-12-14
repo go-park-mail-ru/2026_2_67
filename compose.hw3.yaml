@@ -1,0 +1,279 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        APP_PORT: "${APP_PORT}"
+    restart: unless-stopped
+    ports: ["127.0.0.1:${APP_HOST_PORT:-18081}:${APP_PORT}"]
+    environment:
+      APP_PORT: ${APP_PORT}
+      REDIS_HOST: redis
+      STORAGE_HOST: storage
+      ONLINECONF_URL: http://onlineconf:${ONLINECONF_PORT:-8025}
+      AUTH_URL: http://auth:${AUTH_PORT:-8082}
+      CATALOG_URL: http://catalog:${CATALOG_PORT:-8083}
+      ORDER_URL: http://order:${ORDER_PORT:-8084}
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      storage: {condition: service_healthy}
+      onlineconf: {condition: service_started}
+      auth: {condition: service_started}
+      catalog: {condition: service_started}
+      order: {condition: service_started}
+    networks: [vibe_net]
+
+  auth:
+    build:
+      context: .
+      dockerfile: Dockerfile.auth
+      args:
+        AUTH_PORT: "${AUTH_PORT:-8082}"
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-vibe_market}
+      DB_SCHEMA: ${AUTH_DB_SCHEMA:-auth}
+      DB_USER: vibe_auth
+      DB_PASSWORD: ${AUTH_DB_PASSWORD:?required}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER}
+      STORAGE_BUCKET: ${STORAGE_BUCKET}
+      STORAGE_USER: ${STORAGE_USER}
+      STORAGE_PASSWORD: ${STORAGE_PASSWORD}
+      AUTH_PORT: ${AUTH_PORT:-8082}
+      AUTH_GRPC_PORT: ${AUTH_GRPC_PORT:-9082}
+      STORAGE_HOST: storage
+      STORAGE_PORT: 9000
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      storage: {condition: service_healthy}
+      migrate-auth: {condition: service_completed_successfully}
+    networks: [vibe_net]
+
+  catalog:
+    build:
+      context: .
+      dockerfile: Dockerfile.catalog
+      args:
+        CATALOG_PORT: "${CATALOG_PORT:-8083}"
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-vibe_market}
+      DB_SCHEMA: ${CATALOG_DB_SCHEMA:-catalog}
+      DB_USER: vibe_catalog
+      DB_PASSWORD: ${CATALOG_DB_PASSWORD:?required}
+      ONLINECONF_URL: http://onlineconf:${ONLINECONF_PORT:-8025}
+      CATALOG_PORT: ${CATALOG_PORT:-8083}
+      CATALOG_GRPC_PORT: ${CATALOG_GRPC_PORT:-9083}
+      ORDER_GRPC_URL: passthrough:///order:${ORDER_GRPC_PORT:-9084}
+      AUTH_GRPC_URL: passthrough:///auth:${AUTH_GRPC_PORT:-9082}
+    depends_on:
+      db: {condition: service_healthy}
+      migrate-catalog: {condition: service_completed_successfully}
+      onlineconf: {condition: service_started}
+      auth: {condition: service_started}
+    networks: [vibe_net]
+
+  order:
+    build:
+      context: .
+      dockerfile: Dockerfile.order
+      args:
+        ORDER_PORT: "${ORDER_PORT:-8084}"
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-vibe_market}
+      DB_SCHEMA: ${ORDER_DB_SCHEMA:-order}
+      DB_USER: vibe_order
+      DB_PASSWORD: ${ORDER_DB_PASSWORD:?required}
+      STORAGE_HOST: storage
+      STORAGE_PORT: 9000
+      ONLINECONF_URL: http://onlineconf:${ONLINECONF_PORT:-8025}
+      ORDER_PORT: ${ORDER_PORT:-8084}
+      ORDER_GRPC_PORT: ${ORDER_GRPC_PORT:-9084}
+      AUTH_GRPC_URL: passthrough:///auth:${AUTH_GRPC_PORT:-9082}
+      CATALOG_GRPC_URL: passthrough:///catalog:${CATALOG_GRPC_PORT:-9083}
+    depends_on:
+      db: {condition: service_healthy}
+      storage: {condition: service_healthy}
+      migrate-order: {condition: service_completed_successfully}
+      onlineconf: {condition: service_started}
+      auth: {condition: service_started}
+      catalog: {condition: service_started}
+    networks: [vibe_net]
+
+  onlineconf:
+    build:
+      context: .
+      dockerfile: Dockerfile.onlineconf
+      args:
+        ONLINECONF_PORT: "${ONLINECONF_PORT:-8025}"
+    restart: unless-stopped
+    ports: ["127.0.0.1:18025:${ONLINECONF_PORT:-8025}"]
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-vibe_market}
+      DB_SCHEMA: ${ONLINECONF_DB_SCHEMA:-onlineconf}
+      DB_USER: vibe_onlineconf
+      DB_PASSWORD: ${ONLINECONF_DB_PASSWORD:?required}
+      JWT_SECRET: ${JWT_SECRET}
+      ONLINECONF_PORT: ${ONLINECONF_PORT:-8025}
+    depends_on:
+      db: {condition: service_healthy}
+      migrate-onlineconf: {condition: service_completed_successfully}
+    networks: [vibe_net]
+
+  db:
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
+    image: hw3-pg18
+    command: ["postgres", "-c", "config_file=/etc/hw3/postgresql.conf"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME:-vibe_market}
+      DB_ISOLATION_ENABLED: "true"
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-}
+      ONLINECONF_DB_PASSWORD: ${ONLINECONF_DB_PASSWORD:-}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./db/hw3:/etc/hw3:ro
+      - ./db/init/000001_create_service_schemas.sql:/docker-entrypoint-initdb.d/000001_create_service_schemas.sql:ro
+      - ./db/init/000002_create_service_roles.sql:/docker-entrypoint-initdb.d/000002_create_service_roles.sql:ro
+      - ./db/init/000003_enable_service_roles.sh:/docker-entrypoint-initdb.d/000003_enable_service_roles.sh:ro
+      - ./db/hw3/000004_diagnostics.sql:/docker-entrypoint-initdb.d/000004_diagnostics.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${DB_USER} -d ${DB_NAME:-vibe_market}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks: [vibe_net]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes: [redis_data:/data]
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 5s, retries: 5}
+    networks: [vibe_net]
+
+  storage:
+    image: pgsty/minio:latest
+    restart: unless-stopped
+    ports: ["127.0.0.1:18090:${STORAGE_PORT}", "127.0.0.1:18091:${STORAGE_PORT_UI}"]
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_USER}
+      MINIO_ROOT_PASSWORD: ${STORAGE_PASSWORD}
+    volumes: [storage_data:/data]
+    healthcheck: {test: ["CMD", "mc", "ready", "local"], interval: 5s, timeout: 5s, retries: 5}
+    command: server /data --console-address ":${STORAGE_PORT_UI}"
+    networks: [vibe_net]
+
+  migrate-auth: &migrate
+    image: migrate/migrate:v4.18.1
+    restart: on-failure
+    volumes: [./backend/services/auth/migrations:/migrations]
+    command: ["-path", "/migrations", "-database", "postgres://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME:-vibe_market}?sslmode=disable&search_path=${AUTH_DB_SCHEMA:-auth}", "up"]
+    depends_on: {db: {condition: service_healthy}}
+    networks: [vibe_net]
+
+  migrate-catalog:
+    <<: *migrate
+    volumes: [./backend/services/catalog/migrations:/migrations]
+    command: ["-path", "/migrations", "-database", "postgres://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME:-vibe_market}?sslmode=disable&search_path=${CATALOG_DB_SCHEMA:-catalog}", "up"]
+
+  migrate-order:
+    <<: *migrate
+    volumes: [./backend/services/order/migrations:/migrations]
+    command: ["-path", "/migrations", "-database", "postgres://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME:-vibe_market}?sslmode=disable&search_path=${ORDER_DB_SCHEMA:-order}", "up"]
+
+  migrate-onlineconf:
+    <<: *migrate
+    volumes: [./backend/services/onlineconf/migrations:/migrations]
+    command: ["-path", "/migrations", "-database", "postgres://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME:-vibe_market}?sslmode=disable&search_path=${ONLINECONF_DB_SCHEMA:-onlineconf}", "up"]
+
+  order-status-updater:
+    build: {context: ., dockerfile: Dockerfile.python}
+    environment:
+      DB_HOST: db
+      DB_NAME: ${DB_NAME:-vibe_market}
+      DB_SCHEMA: ${ORDER_DB_SCHEMA:-order}
+      DB_USER: vibe_order
+      DB_PASSWORD: ${ORDER_DB_PASSWORD:?required}
+      DB_PORT: ${DB_PORT}
+    depends_on:
+      db: {condition: service_healthy}
+      migrate-order: {condition: service_completed_successfully}
+    networks: [vibe_net]
+    restart: unless-stopped
+
+  media:
+    profiles: [tools]
+    image: pgsty/minio:latest
+    depends_on: [storage]
+    volumes: [./db/media/:/source]
+    entrypoint: "/bin/sh -c \"until mc alias set myminio http://storage:${STORAGE_PORT} ${STORAGE_USER} ${STORAGE_PASSWORD}; do sleep 1; done; mc mb --ignore-existing myminio/${STORAGE_BUCKET}; mc anonymous set download myminio/${STORAGE_BUCKET}; mc cp -r /source/* myminio/${STORAGE_BUCKET}; exit 0;\""
+    networks: [vibe_net]
+
+  prometheus:
+    image: prom/prometheus:latest
+    restart: unless-stopped
+    ports: ["127.0.0.1:18050:9090"]
+    volumes:
+      - ./deployments/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    depends_on: [app, auth, catalog, order, onlineconf, node-exporter]
+    networks: [vibe_net]
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    restart: unless-stopped
+    pid: host
+    volumes:
+      - /:/rootfs:ro
+    command:
+      - "--path.rootfs=/rootfs"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    networks: [vibe_net]
+
+  grafana:
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    ports: ["127.0.0.1:18051:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./deployments/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deployments/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
+    networks: [vibe_net]
+
+volumes:
+  postgres_data:
+  redis_data:
+  storage_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  vibe_net:
+    driver: bridge

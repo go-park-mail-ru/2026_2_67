@@ -14,8 +14,8 @@
 
 import os
 from pathlib import Path
-from datetime import datetime
 import psycopg
+from psycopg import sql
 
 
 STATUS_CHANGE_QUERY = """
@@ -43,7 +43,8 @@ WITH next_status AS (
 UPDATE "order" AS o
 SET order_status_id = next_status.next_status_id
 FROM next_status
-WHERE o.id = next_status.order_id;
+WHERE o.id = next_status.order_id
+RETURNING o.id;
 """
 
 
@@ -71,21 +72,22 @@ def load_dotenv() -> None:
 def main() -> None:
     load_dotenv()
 
-    print("Timestamp:", datetime.now().strftime("%d.%m.%Y %H:%M:%S"))
-
     connection_params = {
-        "user": os.environ["DB_USER"],
+        "user": os.environ.get("DB_USER", "postgres"),
         "password": os.environ["DB_PASSWORD"],
-        "host": os.environ["DB_HOST"],
-        "port": os.environ["DB_PORT"],
-        "dbname": os.environ["DB_NAME"],
-        "options": f"-c search_path={os.environ.get('DB_SCHEMA', 'order')}",
+        "host": os.environ.get("DB_HOST", "localhost"),
+        "port": os.environ.get("DB_PORT", "5432"),
+        "dbname": os.environ.get("DB_NAME", "vibe_market"),
     }
+    schema = os.environ.get("DB_SCHEMA", "order")
 
     with psycopg.connect(**connection_params) as connection:
         with connection.cursor() as cursor:
+            cursor.execute(
+                sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema))
+            )
             cursor.execute(STATUS_CHANGE_QUERY)
-            print(f"Обновлено статусов заказов: {cursor.rowcount}")
+            print(f"Обновлено статусов заказов: {cursor.rowcount}", flush=True)
 
 
 if __name__ == "__main__":

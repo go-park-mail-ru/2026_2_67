@@ -11,11 +11,13 @@ import (
 )
 
 type cursorBase64 struct {
-	CreatedAt time.Time `json:"created_at"`
-	BuyCount  uint      `json:"buy_count"`
-	Price     int       `json:"price"`
-	ID        int64     `json:"id"`
-	Rating    float64   `json:"rating"`
+	CreatedAt time.Time         `json:"created_at"`
+	BuyCount  uint              `json:"buy_count"`
+	Price     int               `json:"price"`
+	ID        int64             `json:"id"`
+	Rating    float64           `json:"rating"`
+	SortBy    domain.SortByType `json:"sort_by"`
+	Query     string            `json:"query"`
 }
 
 var (
@@ -25,7 +27,8 @@ var (
 
 func encodeCursor(cursor domain.Cursor) (string, error) {
 	b, err := json.Marshal(cursorBase64{CreatedAt: cursor.CreatedAt.UTC(),
-		BuyCount: cursor.BuyCount, Price: cursor.Price, ID: cursor.ID, Rating: cursor.Rating})
+		BuyCount: cursor.BuyCount, Price: cursor.Price, ID: cursor.ID, Rating: cursor.Rating,
+		SortBy: cursor.SortBy, Query: cursor.Query})
 	if err != nil {
 		return "", err
 	}
@@ -81,10 +84,11 @@ func (h *ProductsHandler) Products(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			logger.Warn(err.Error())
 			dto.Cursor = nil
-		} else {
+		} else if decodedCursor.SortBy != "" {
 			dto.Cursor = &domain.Cursor{ID: decodedCursor.ID,
 				BuyCount: decodedCursor.BuyCount, Price: decodedCursor.Price,
-				Rating: decodedCursor.Rating, CreatedAt: decodedCursor.CreatedAt}
+				Rating: decodedCursor.Rating, CreatedAt: decodedCursor.CreatedAt,
+				SortBy: decodedCursor.SortBy, Query: decodedCursor.Query}
 		}
 	}
 
