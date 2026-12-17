@@ -1,9 +1,11 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"vibe_market/backend/pkg/database"
 	"vibe_market/backend/services/onlineconf/internal/domain"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -26,6 +28,8 @@ func normalizeIDSlice(ids []int64) []int64 {
 }
 
 func (r *FeatureFlagRepoPostgres) List(scope string, query string) ([]domain.FeatureFlag, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const sqlQuery = `
 		SELECT id, key, scope, enabled, rollout_percent, whitelist, blacklist, description, created_by, updated_by, created_at, updated_at
 		FROM onlineconf.oc_feature_flag
@@ -34,7 +38,7 @@ func (r *FeatureFlagRepoPostgres) List(scope string, query string) ([]domain.Fea
 		ORDER BY scope ASC, key ASC;
 	`
 
-	rows, err := r.db.Query(sqlQuery, scope, query)
+	rows, err := r.db.QueryContext(dbCtx, sqlQuery, scope, query)
 	if err != nil {
 		return nil, fmt.Errorf("list oc_feature_flag: %w", err)
 	}
@@ -74,6 +78,8 @@ func (r *FeatureFlagRepoPostgres) List(scope string, query string) ([]domain.Fea
 }
 
 func (r *FeatureFlagRepoPostgres) GetByID(id int64) (domain.FeatureFlag, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const sqlQuery = `
 		SELECT id, key, scope, enabled, rollout_percent, whitelist, blacklist, description, created_by, updated_by, created_at, updated_at
 		FROM onlineconf.oc_feature_flag
@@ -83,7 +89,7 @@ func (r *FeatureFlagRepoPostgres) GetByID(id int64) (domain.FeatureFlag, error) 
 	var flag domain.FeatureFlag
 	var whitelist pgtype.FlatArray[int64]
 	var blacklist pgtype.FlatArray[int64]
-	err := r.db.QueryRow(sqlQuery, id).Scan(
+	err := r.db.QueryRowContext(dbCtx, sqlQuery, id).Scan(
 		&flag.ID,
 		&flag.Key,
 		&flag.Scope,
@@ -110,6 +116,8 @@ func (r *FeatureFlagRepoPostgres) GetByID(id int64) (domain.FeatureFlag, error) 
 }
 
 func (r *FeatureFlagRepoPostgres) Create(flag domain.FeatureFlag) (domain.FeatureFlag, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const sqlQuery = `
 		INSERT INTO onlineconf.oc_feature_flag (key, scope, enabled, rollout_percent, whitelist, blacklist, description, created_by, updated_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
@@ -119,7 +127,7 @@ func (r *FeatureFlagRepoPostgres) Create(flag domain.FeatureFlag) (domain.Featur
 	var created domain.FeatureFlag
 	var whitelist pgtype.FlatArray[int64]
 	var blacklist pgtype.FlatArray[int64]
-	err := r.db.QueryRow(
+	err := r.db.QueryRowContext(dbCtx,
 		sqlQuery,
 		flag.Key,
 		flag.Scope,
@@ -157,6 +165,8 @@ func (r *FeatureFlagRepoPostgres) Create(flag domain.FeatureFlag) (domain.Featur
 }
 
 func (r *FeatureFlagRepoPostgres) Update(flag domain.FeatureFlag) (domain.FeatureFlag, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const sqlQuery = `
 		UPDATE onlineconf.oc_feature_flag
 		SET enabled = $2,
@@ -173,7 +183,7 @@ func (r *FeatureFlagRepoPostgres) Update(flag domain.FeatureFlag) (domain.Featur
 	var updated domain.FeatureFlag
 	var whitelist pgtype.FlatArray[int64]
 	var blacklist pgtype.FlatArray[int64]
-	err := r.db.QueryRow(
+	err := r.db.QueryRowContext(dbCtx,
 		sqlQuery,
 		flag.ID,
 		flag.Enabled,
@@ -209,6 +219,8 @@ func (r *FeatureFlagRepoPostgres) Update(flag domain.FeatureFlag) (domain.Featur
 }
 
 func (r *FeatureFlagRepoPostgres) Delete(id int64) (domain.FeatureFlag, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const sqlQuery = `
 		DELETE FROM onlineconf.oc_feature_flag
 		WHERE id = $1
@@ -218,7 +230,7 @@ func (r *FeatureFlagRepoPostgres) Delete(id int64) (domain.FeatureFlag, error) {
 	var deleted domain.FeatureFlag
 	var whitelist pgtype.FlatArray[int64]
 	var blacklist pgtype.FlatArray[int64]
-	err := r.db.QueryRow(sqlQuery, id).Scan(
+	err := r.db.QueryRowContext(dbCtx, sqlQuery, id).Scan(
 		&deleted.ID,
 		&deleted.Key,
 		&deleted.Scope,

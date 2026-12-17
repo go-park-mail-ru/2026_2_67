@@ -18,7 +18,7 @@ type UserRepo interface {
 	BeginTx() (context.Context, error)
 	InsertTx(ctx context.Context, email string, passwordHash string) (User, error)
 	RollbackTx(ctx context.Context)
-	CommitTx(ctx context.Context)
+	CommitTx(ctx context.Context) error
 	UpdateEmailByUserIDTx(ctx context.Context, email string, userID int64) error
 	UpdatePasswordByUserID(userID int64, passwordHash string) error
 	SelectByEmail(email string) (User, error)

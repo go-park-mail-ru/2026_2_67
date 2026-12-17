@@ -1,10 +1,13 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
+	"vibe_market/backend/pkg/database"
 	"vibe_market/backend/services/catalog/internal/categories/domain"
+	"vibe_market/backend/services/catalog/internal/common"
 )
 
 type CategoryRepoPostgres struct {
@@ -16,6 +19,8 @@ func NewCategoryRepo(db *sql.DB) *CategoryRepoPostgres {
 }
 
 func (repo *CategoryRepoPostgres) Search(params domain.CategoriesSearchParams) ([]domain.Category, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	switch params.SortBy {
 	case domain.SortByNew, domain.SortByPopular:
 	default:
@@ -31,8 +36,8 @@ func (repo *CategoryRepoPostgres) Search(params domain.CategoriesSearchParams) (
 		conditions = append(conditions, fmt.Sprintf(condition, len(args)))
 	}
 	if params.Query != "" {
-		args = append(args, params.Query, "%"+params.Query+"%")
-		conditions = append(conditions, fmt.Sprintf("(p.fts @@ websearch_to_tsquery('ru', $%d) OR p.name ILIKE $%d)", len(args)-1, len(args)))
+		args = append(args, params.Query)
+		conditions = append(conditions, common.ProductSearchCondition(len(args), "p"))
 	}
 	if len(params.Seller) > 0 {
 		placeholders := make([]string, 0, len(params.Seller))
@@ -48,10 +53,10 @@ func (repo *CategoryRepoPostgres) Search(params domain.CategoriesSearchParams) (
 		}
 	}
 	if params.PriceMin != 0 {
-		addCondition("p.price::BIGINT * (100 - p.discount) / 100 >= $%d", params.PriceMin)
+		addCondition("p.discounted_price >= $%d", params.PriceMin)
 	}
 	if params.PriceMax != nil {
-		addCondition("p.price::BIGINT * (100 - p.discount) / 100 <= $%d", *params.PriceMax)
+		addCondition("p.discounted_price <= $%d", *params.PriceMax)
 	}
 	if params.RatingMin > 0 {
 		addCondition("reviews.rating >= $%d", params.RatingMin)
@@ -85,6 +90,10 @@ func (repo *CategoryRepoPostgres) Search(params domain.CategoriesSearchParams) (
 			` GROUP BY c.id, c.category, c.picture_url`
 		if params.SortBy == domain.SortByPopular {
 			query += " ORDER BY COUNT(p.id) DESC, c.id DESC"
+		} else if params.Query != "" {
+			query += ` ORDER BY MIN(CASE WHEN p.search_fts @@ websearch_to_tsquery('ru', $1)
+				THEN ` + common.ProductSearchRank(1, "p", true) + `
+				ELSE ` + common.ProductSearchRank(1, "p", false) + ` END), c.id DESC`
 		} else {
 			query += " ORDER BY c.id DESC"
 		}
@@ -97,10 +106,10 @@ func (repo *CategoryRepoPostgres) Search(params domain.CategoriesSearchParams) (
 	if params.Limit != 0 {
 		args = append(args, params.Limit)
 		query += fmt.Sprintf(" LIMIT $%d;", len(args))
-		rows, err = repo.db.Query(query, args...)
+		rows, err = repo.db.QueryContext(dbCtx, query, args...)
 	} else {
 		query += ";"
-		rows, err = repo.db.Query(query, args...)
+		rows, err = repo.db.QueryContext(dbCtx, query, args...)
 	}
 	if err != nil {
 		return []domain.Category{}, err
@@ -125,18 +134,20 @@ func (repo *CategoryRepoPostgres) Search(params domain.CategoriesSearchParams) (
 }
 
 func (repo *CategoryRepoPostgres) SearchByQuery(query string, limit uint) ([]domain.Category, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	queryText := `
 		SELECT id, category, picture_url
 		FROM category
 		WHERE fts @@ websearch_to_tsquery('ru', $1) OR category ILIKE '%' || $1 || '%'
-		ORDER BY ts_rank(fts, websearch_to_tsquery('ru', $1)) DESC, id DESC`
+		ORDER BY (category <@> to_bm25query($1, 'category_search_bm25_idx')) + 0, id DESC`
 	args := []any{query}
 	if limit != 0 {
 		queryText += " LIMIT $2"
 		args = append(args, limit)
 	}
 
-	rows, err := repo.db.Query(queryText, args...)
+	rows, err := repo.db.QueryContext(dbCtx, queryText, args...)
 	if err != nil {
 		return []domain.Category{}, fmt.Errorf("search categories by query: %w", err)
 	}

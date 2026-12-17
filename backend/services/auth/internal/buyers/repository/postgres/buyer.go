@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"vibe_market/backend/pkg/database"
 
 	authDomain "vibe_market/backend/services/auth/internal/auth/domain"
 	"vibe_market/backend/services/auth/internal/buyers/domain"
@@ -17,13 +18,17 @@ func NewBuyerRepo(db *sql.DB) *BuyerRepoPostgres {
 }
 
 func (r *BuyerRepoPostgres) Exists(ctx context.Context, buyerID int64) (bool, error) {
+	dbCtx, cancelDB := database.Timeout(ctx)
+	defer cancelDB()
 	var exists bool
-	err := r.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM auth.buyer WHERE user_id = $1)", buyerID).Scan(&exists)
+	err := r.db.QueryRowContext(dbCtx, "SELECT EXISTS (SELECT 1 FROM auth.buyer WHERE user_id = $1)", buyerID).Scan(&exists)
 	return exists, err
 }
 
 func (r *BuyerRepoPostgres) SelectByUserIDWithUser(userID int64) (domain.Buyer, authDomain.User, error) {
-	row := r.db.QueryRow(`SELECT u.id, u.email, u.password_hash, u.created_at, u.updated_at,
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
+	row := r.db.QueryRowContext(dbCtx, `SELECT u.id, u.email, u.password_hash, u.created_at, u.updated_at,
 		buyer.name, buyer.surname, buyer.patronymic, buyer.birth_date,
 		buyer.description, buyer.avatar_url, buyer.telephone, buyer.created_at, buyer.updated_at
 		FROM auth.buyer LEFT JOIN auth."user" AS u ON buyer.user_id = u.id WHERE u.id = $1`, userID)

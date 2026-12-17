@@ -2,14 +2,13 @@ package common
 
 import (
 	"database/sql"
-	"fmt"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"go.uber.org/zap"
+	"vibe_market/backend/pkg/database"
 )
 
 type contextKey string
@@ -25,24 +24,8 @@ var allowedOrigins = []string{
 	"http://127.0.0.1:8081",
 }
 
-const dbMaxOpenConn = 20
-
 func NewPostgresClient() *sql.DB {
-	const dbSchema = "onlineconf"
-	connURL := fmt.Sprintf(
-		"postgres://%s:%s@%s:%s/%s?sslmode=disable&search_path=%s",
-		os.Getenv("DB_USER"), os.Getenv("DB_PASSWORD"), os.Getenv("DB_HOST"), os.Getenv("DB_PORT"), os.Getenv("DB_NAME"),
-		dbSchema,
-	)
-	db, err := sql.Open("pgx", connURL)
-	if err != nil {
-		panic(err)
-	}
-	db.SetMaxOpenConns(dbMaxOpenConn)
-	if err := db.Ping(); err != nil {
-		panic(err)
-	}
-	return db
+	return database.Open("onlineconf")
 }
 
 func NewLogger() (*zap.Logger, error) {

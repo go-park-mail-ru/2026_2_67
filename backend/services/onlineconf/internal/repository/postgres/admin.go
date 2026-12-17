@@ -1,9 +1,11 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"vibe_market/backend/pkg/database"
 	"vibe_market/backend/services/onlineconf/internal/domain"
 )
 
@@ -16,6 +18,8 @@ func NewAdminRepo(db *sql.DB) *AdminRepoPostgres {
 }
 
 func (r *AdminRepoPostgres) GetByUserID(userID int64) (domain.Admin, error) {
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
 	const query = `
 		SELECT user_id, role, created_at
 		FROM onlineconf.oc_admin
@@ -23,7 +27,7 @@ func (r *AdminRepoPostgres) GetByUserID(userID int64) (domain.Admin, error) {
 	`
 
 	var admin domain.Admin
-	err := r.db.QueryRow(query, userID).Scan(&admin.UserID, &admin.Role, &admin.CreatedAt)
+	err := r.db.QueryRowContext(dbCtx, query, userID).Scan(&admin.UserID, &admin.Role, &admin.CreatedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.Admin{}, domain.ErrAdminForbidden

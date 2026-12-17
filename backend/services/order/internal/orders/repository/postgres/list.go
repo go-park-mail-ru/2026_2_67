@@ -26,6 +26,8 @@ const listProductsQuery = `
  ORDER BY op.order_id, op.id`
 
 func (r *OrderRepoPostgres) Orders(ctx context.Context, buyerID int64, params domain.OrdersParams) (domain.OrderPage, error) {
+	ctx, cancelDB := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelDB()
 	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return domain.OrderPage{}, fmt.Errorf("begin list orders tx: %w", err)

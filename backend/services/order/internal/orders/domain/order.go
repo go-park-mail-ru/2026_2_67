@@ -31,6 +31,11 @@ var (
 	ErrPickupPointInvalid     = errors.New("пункт выдачи не найден")
 	ErrOrderMaxItemsExceeded  = errors.New("превышено максимальное количество товаров в заказе")
 	ErrOrderMinAmountNotMet   = errors.New("сумма заказа меньше минимальной допустимой")
+	ErrOrderNotFound          = errors.New("заказ не найден")
+	ErrOrderStatusNotFound    = errors.New("статус заказа не найден")
+	ErrOrderForbidden         = errors.New("нет доступа к заказу")
+	ErrOrderIDInvalid         = errors.New("некорректный идентификатор заказа")
+	ErrOrderStatusIDInvalid   = errors.New("некорректный идентификатор статуса заказа")
 )
 
 type OrderLimits struct {
@@ -48,6 +53,7 @@ type OrderProduct struct {
 
 type OrderRepo interface {
 	Orders(ctx context.Context, buyerID int64, params OrdersParams) (OrderPage, error)
+	SetStatus(ctx context.Context, buyerID, orderID, statusID int64) error
 	CreateOrderTx(ctx context.Context, buyerID, pickupPointID int64, promoCode string) (int64, []ProductBasketError, error)
 	CreateOrderWithLimitsTx(ctx context.Context, buyerID, pickupPointID int64, promoCode string, limits OrderLimits) (int64, []ProductBasketError, error)
 	SelectByProductIDAndBuyerID(productID int64, buyerID int64) ([]Order, error)

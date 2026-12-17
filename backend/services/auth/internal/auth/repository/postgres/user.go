@@ -5,10 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"vibe_market/backend/pkg/database"
 	"vibe_market/backend/services/auth/internal/auth/domain"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
+
+type cancelTxKey struct{}
 
 type UserRepoPostgres struct {
 	db *sql.DB
@@ -19,11 +22,14 @@ func NewUserRepo(db *sql.DB) *UserRepoPostgres {
 }
 
 func (repo *UserRepoPostgres) BeginTx() (context.Context, error) {
-	tx, err := repo.db.BeginTx(context.Background(), nil)
+	txCtx, cancel := database.Timeout(context.Background())
+	tx, err := repo.db.BeginTx(txCtx, nil)
 	if err != nil {
+		cancel()
 		return context.Background(), err
 	}
-	ctx := context.WithValue(context.Background(), domain.ContextTxKey, tx)
+	ctx := context.WithValue(txCtx, cancelTxKey{}, cancel)
+	ctx = context.WithValue(ctx, domain.ContextTxKey, tx)
 	return ctx, nil
 }
 
@@ -59,18 +65,27 @@ func (repo *UserRepoPostgres) RollbackTx(ctx context.Context) {
 		return
 	}
 	tx.Rollback()
+	if cancel, ok := ctx.Value(cancelTxKey{}).(context.CancelFunc); ok {
+		cancel()
+	}
 }
 
-func (repo *UserRepoPostgres) CommitTx(ctx context.Context) {
+func (repo *UserRepoPostgres) CommitTx(ctx context.Context) error {
 	tx, ok := ctx.Value(domain.ContextTxKey).(*sql.Tx)
 	if !ok {
-		return
+		return domain.ErrContextKey
 	}
-	tx.Commit()
+	err := tx.Commit()
+	if cancel, ok := ctx.Value(cancelTxKey{}).(context.CancelFunc); ok {
+		cancel()
+	}
+	return err
 }
 
 func (repo *UserRepoPostgres) SelectByEmail(email string) (domain.User, error) {
-	row := repo.db.QueryRow(
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
+	row := repo.db.QueryRowContext(dbCtx,
 		"SELECT id, email, password_hash, created_at, updated_at FROM auth.\"user\" WHERE email = $1;",
 		email,
 	)
@@ -92,7 +107,9 @@ func (repo *UserRepoPostgres) SelectByEmail(email string) (domain.User, error) {
 }
 
 func (repo *UserRepoPostgres) SelectByUserID(userID int64) (domain.User, error) {
-	row := repo.db.QueryRow("SELECT id, email, password_hash, created_at, updated_at FROM auth.\"user\" WHERE id = $1;", userID)
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
+	row := repo.db.QueryRowContext(dbCtx, "SELECT id, email, password_hash, created_at, updated_at FROM auth.\"user\" WHERE id = $1;", userID)
 	user := domain.User{}
 
 	if row.Err() != nil {
@@ -126,7 +143,9 @@ func (repo *UserRepoPostgres) UpdateEmailByUserIDTx(ctx context.Context, email s
 }
 
 func (repo *UserRepoPostgres) UpdatePasswordByUserID(userID int64, passwordHash string) error {
-	res, err := repo.db.Exec(`UPDATE auth."user" SET password_hash = $1 WHERE id = $2;`, passwordHash, userID)
+	dbCtx, cancelDB := database.Timeout(context.Background())
+	defer cancelDB()
+	res, err := repo.db.ExecContext(dbCtx, `UPDATE auth."user" SET password_hash = $1 WHERE id = $2;`, passwordHash, userID)
 	if err != nil {
 		return err
 	}

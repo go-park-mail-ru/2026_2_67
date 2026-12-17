@@ -5,16 +5,16 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 
-COPY . .
+COPY backend backend
 
-RUN go build -o ./backend/bin/onlineconf ./backend/services/onlineconf/cmd
+RUN --mount=type=cache,target=/root/.cache/go-build go build -p 2 -o ./backend/bin/onlineconf ./backend/services/onlineconf/cmd
 
 FROM alpine:latest
 
 WORKDIR /root/
 
 COPY --from=builder /app/backend/bin/onlineconf ./onlineconf
-COPY .env .env
+RUN touch .env
 
 ARG ONLINECONF_PORT=8081
 EXPOSE ${ONLINECONF_PORT}

@@ -14,6 +14,10 @@ type orderRepoStub struct {
 	orders func(context.Context, int64, domain.OrdersParams) (domain.OrderPage, error)
 }
 
+func (r orderRepoStub) SetStatus(context.Context, int64, int64, int64) error {
+	panic("неожиданный вызов SetStatus")
+}
+
 func (r orderRepoStub) Orders(c context.Context, id int64, p domain.OrdersParams) (domain.OrderPage, error) {
 	return r.orders(c, id, p)
 }

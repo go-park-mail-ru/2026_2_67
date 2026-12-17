@@ -1,3 +1,5 @@
 backend/bin/**
 .env
 __pycache__/**
+.env.hw3
+/pgbadger.html

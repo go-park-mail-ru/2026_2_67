@@ -17,4 +17,4 @@ WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY db/scripts/order_status_updater.py ./order_status_updater.py
 
-CMD ["sh", "-c", "while true; do python order_status_updater.py; sleep 300; done"]
+CMD ["sh", "-c", "while true; do python order_status_updater.py; sleep 60; done"]
