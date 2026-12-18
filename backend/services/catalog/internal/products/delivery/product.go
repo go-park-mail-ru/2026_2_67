@@ -35,13 +35,25 @@ type getProductResponse struct {
 	WasReview       bool     `json:"wasReview"`
 }
 
+type errorProductNotFoundResponse struct {
+	ErrMessage string `json:"errMessage"`
+}
+
+func writeProductNotFound(w http.ResponseWriter, logger *zap.Logger) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusNotFound)
+	if err := json.NewEncoder(w).Encode(errorProductNotFoundResponse{ErrMessage: "Товар не найден"}); err != nil {
+		logger.Error(err.Error())
+	}
+}
+
 func (h *ProductsHandler) Product(w http.ResponseWriter, r *http.Request) {
 	logger := h.logger(r.Context())
 
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		logger.Warn(err.Error())
-		w.WriteHeader(http.StatusNotFound)
+		writeProductNotFound(w, logger)
 		return
 	}
 	canReview := false
@@ -55,7 +67,7 @@ func (h *ProductsHandler) Product(w http.ResponseWriter, r *http.Request) {
 	productByID, err := h.productUsecase.Product(id, buyerID)
 	if errors.Is(err, domain.ErrProductIDNotFound) {
 		logger.Warn(err.Error())
-		w.WriteHeader(http.StatusNotFound)
+		writeProductNotFound(w, logger)
 		return
 	}
 	if err != nil {
