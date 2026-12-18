@@ -24,6 +24,10 @@ type ordersUsecaseFake struct {
 	params domain.OrdersParams
 }
 
+func (f *ordersUsecaseFake) SetStatus(context.Context, int64, int64, int64) error {
+	panic("неожиданный вызов SetStatus")
+}
+
 func (f *ordersUsecaseFake) Orders(_ context.Context, buyerID int64, params domain.OrdersParams) (domain.OrderPage, error) {
 	f.buyer, f.params = buyerID, params
 	return f.page, f.err

@@ -22,6 +22,10 @@ type createOrderRepoFake struct {
 	promo   string
 }
 
+func (f *createOrderRepoFake) SetStatus(context.Context, int64, int64, int64) error {
+	panic("неожиданный вызов SetStatus")
+}
+
 func (f *createOrderRepoFake) Orders(context.Context, int64, domain.OrdersParams) (domain.OrderPage, error) {
 	return domain.OrderPage{}, nil
 }
