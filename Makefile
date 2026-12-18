@@ -1,16 +1,13 @@
 APP_DIR         ?= ./backend
-CMD_DIR         ?= $(APP_DIR)/app/cmd/server
 ONLINECONF_CMD  ?= ./backend/services/onlineconf/cmd
 AUTH_CMD        ?= ./backend/services/auth/cmd
 CATALOG_CMD     ?= ./backend/services/catalog/cmd
 ORDER_CMD       ?= ./backend/services/order/cmd
 BIN_DIR         ?= $(APP_DIR)/bin
-BIN_NAME        ?= server
 ONLINECONF_BIN  ?= onlineconf
 AUTH_BIN        ?= auth
 CATALOG_BIN     ?= catalog
 ORDER_BIN       ?= order
-BIN_PATH        ?= $(BIN_DIR)/$(BIN_NAME)
 ONLINECONF_PATH ?= $(BIN_DIR)/$(ONLINECONF_BIN)
 AUTH_PATH       ?= $(BIN_DIR)/$(AUTH_BIN)
 CATALOG_PATH    ?= $(BIN_DIR)/$(CATALOG_BIN)
@@ -19,13 +16,11 @@ ORDER_PATH      ?= $(BIN_DIR)/$(ORDER_BIN)
 GO              ?= go
 
 .PHONY: all
-all: build build-onlineconf build-auth build-catalog build-order
+all: build
 
-## build: Компиляция основного бинарного файла server
+## build: Сборка Go-сервисов
 .PHONY: build
-build:
-	@mkdir -p $(BIN_DIR)
-	$(GO) build -o $(BIN_PATH) $(CMD_DIR)
+build: build-onlineconf build-auth build-catalog build-order
 
 ## build-onlineconf: Компиляция бинарного файла сервиса onlineconf
 .PHONY: build-onlineconf
@@ -33,10 +28,10 @@ build-onlineconf:
 	@mkdir -p $(BIN_DIR)
 	$(GO) build -o $(ONLINECONF_PATH) $(ONLINECONF_CMD)
 
-## run: Сборка и запуск основного приложения
+## run: Запуск сервисов и nginx через Docker Compose
 .PHONY: run
-run: build
-	$(BIN_PATH)
+run:
+	docker compose up --build
 
 ## run-onlineconf: Сборка и запуск сервиса onlineconf
 .PHONY: run-onlineconf

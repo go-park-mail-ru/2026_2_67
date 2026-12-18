@@ -19,7 +19,7 @@ Backend репозиторий команды 67. Проект Ozon
 
 Соберите и запустите контейнеры:
 ```bash
-# поднимает app, auth, onlineconf, БД, хранилище и миграции.
+# поднимает nginx, auth, catalog, order, onlineconf, БД, хранилище и миграции.
 docker compose up --build -d
 # добавляет в хранилище начальные медиа.
 docker compose --profile tools run --rm media
@@ -27,8 +27,20 @@ docker compose --profile tools run --rm media
 
 Ограничение прав PostgreSQL по сервисам описано в `db/docs/database_isolation.md`. Оно включается отдельно через `DB_ISOLATION_ENABLED=true`; сервис `order` намеренно не переводится на отдельную роль до миграции его кода.
 
-## Замечание
+## API через nginx
 
-Приложение ничего не знает о **Docker**, поэтому `.env` стоит создавать таким, что переменные окружения экспортируются в сервис (`./server`).\
-`docker-compose.yaml` сделан так, что `Redis` и `PostgreSQL` находятся в виртуальной сети **Docker**, тем самым определяя локальный адрес сервисов.\
-Т.е. если в `.env` указан `DB_PORT=1234`, то этот порт определяет по какому порту будет ходить приложение в виртуальной сети. Чтобы сходить из хостовой машины в **Docker** контейнер см. `docker-compose.yaml`: как определен порт.
+Сервис `app` принимает запросы на порту `APP_PORT` хоста (по умолчанию 8080).
+В сети Compose nginx слушает 8080. [Маршруты](deployments/nginx/default.conf.template) используют имена сервисов и порты из окружения.
+Профиль покупателя обслуживает auth, корзину и заказы — order, товары, категории и продавцов — catalog.
+Список разрешённых источников для CORS находится в [origins.conf](deployments/nginx/origins.conf).
+
+После изменения конфигурации пересоберите образ и проверьте API.
+
+```bash
+docker compose up -d --build app
+docker compose exec -T app nginx -t
+curl -fsS http://localhost:8080/healthz
+curl -fsS 'http://localhost:8080/api/v1/products/search?query=test&limit=2'
+```
+
+[Мониторинг nginx и Go-сервисов](backend/docs/monitoring/README.md)

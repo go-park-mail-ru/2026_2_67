@@ -517,7 +517,7 @@ Authorization: Bearer $(accessToken)
 
 ### GET /api/v1/onlineconf/snapshot
 
-Внутренняя ручка для основного Backend (`server`). Фоновый воркер монолита опрашивает её каждые `10–15` секунд и обновляет локальный in-memory кеш (`sync.RWMutex`).
+Внутренний эндпоинт для обновления локального кеша конфигурации в сервисах `catalog` и `order`.
 
 #### Response
 

@@ -33,27 +33,20 @@ jobs:
             git pull
             echo "==> Ветка ${BRANCH} актуализирована"
 
-            echo "==> Остановка старых контейнеров"
-            docker compose stop || true
-
-            echo "==> Сборка docker-контейнера"
+            docker compose config -q
+            docker compose pull nginx-exporter
             docker compose build app auth onlineconf catalog order
-
-            echo "==> Запуск контейнеров в фоне (detached mode)"
+            docker compose run --rm --no-deps -T app nginx -t
             docker compose up -d
+            docker compose restart prometheus
 
-            echo "==> Ожидание запуска (5 секунд)..."
-            sleep 5
-
-            echo "==> Проверка статуса контейнеров:"
+            for attempt in $(seq 1 30); do
+              if docker compose exec -T app wget -T 3 -qO /dev/null 'http://127.0.0.1:8080/api/v1/products/search?query=test&limit=2'; then
+                echo "API доступен через nginx"
+                exit 0
+              fi
+              sleep 2
+            done
             docker compose ps -a
-
-            if docker compose ps | grep -q "Up"; then
-                echo "Контейнеры успешно запущены!"
-            else
-                echo "ОШИБКА: Контейнеры не запустились. Логи:"
-                docker compose logs --tail=67
-                exit 1
-            fi
-
-            echo "==> Деплой успешно завершен!"
+            echo "API поиска недоступен"
+            exit 1
