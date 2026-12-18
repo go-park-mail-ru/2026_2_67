@@ -1,32 +1,18 @@
 services:
   app:
-    image: vibe_market_backend
-    build:
-      context: .
-      args:
-        APP_PORT: "${APP_PORT}"
-    container_name: vibe_market_backend
+    build: ./deployments/nginx
     restart: unless-stopped
-    ports: ["${APP_PORT}:${APP_PORT}"]
-    env_file: [.env]
+    ports: ["${APP_PORT:-8080}:8080"]
     environment:
-      DB_HOST: db
-      DB_NAME: ${DB_NAME:-vibe_market}
-      DB_SCHEMA: public
-      REDIS_HOST: redis
-      STORAGE_HOST: storage
-      ONLINECONF_URL: http://onlineconf:${ONLINECONF_PORT:-8025}
-      AUTH_URL: http://auth:${AUTH_PORT:-8082}
-      CATALOG_URL: http://catalog:${CATALOG_PORT:-8083}
-      ORDER_URL: http://order:${ORDER_PORT:-8084}
-    depends_on:
-      db: {condition: service_healthy}
-      redis: {condition: service_healthy}
-      storage: {condition: service_healthy}
-      onlineconf: {condition: service_started}
-      auth: {condition: service_started}
-      catalog: {condition: service_started}
-      order: {condition: service_started}
+      AUTH_PORT: ${AUTH_PORT:-8082}
+      CATALOG_PORT: ${CATALOG_PORT:-8083}
+      ORDER_PORT: ${ORDER_PORT:-8084}
+    depends_on: [auth, catalog, order]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     networks: [vibe_net]
 
   auth:
