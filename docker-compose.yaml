@@ -233,6 +233,14 @@ services:
     entrypoint: "/bin/sh -c \"until mc alias set myminio http://storage:${STORAGE_PORT} ${STORAGE_USER} ${STORAGE_PASSWORD}; do sleep 1; done; mc mb --ignore-existing myminio/${STORAGE_BUCKET}; mc anonymous set download myminio/${STORAGE_BUCKET}; mc cp -r /source/* myminio/${STORAGE_BUCKET}; exit 0;\""
     networks: [vibe_net]
 
+  nginx-exporter:
+    image: nginx/nginx-prometheus-exporter:1.4.2
+    command: ["--nginx.scrape-uri=http://app:8081/stub_status"]
+    restart: unless-stopped
+    depends_on:
+      app: {condition: service_healthy}
+    networks: [vibe_net]
+
   prometheus:
     image: prom/prometheus:latest
     container_name: vibe_market_prometheus
@@ -244,7 +252,7 @@ services:
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
-    depends_on: [app, auth, catalog, order, onlineconf, node-exporter]
+    depends_on: [nginx-exporter, auth, catalog, order, onlineconf, node-exporter]
     networks: [vibe_net]
 
   node-exporter:

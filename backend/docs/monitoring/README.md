@@ -3,12 +3,14 @@
 ## Архитектура
 
 Сбор метрик построен по **pull-модели**:
-1. Все 5 Go-сервисов (`app`, `auth`, `catalog`, `order`, `onlineconf`) держат счётчики и гистограммы в оперативной памяти и отдают их по `GET /metrics`.
-2. **`prometheus`** (`:9090`) каждые 5 секунд опрашивает `/metrics` у всех Go-сервисов и `node-exporter` и сохраняет историю временных рядов в Docker volume `prometheus_data` (TSDB).
+1. Все 4 Go-сервисов (`auth`, `catalog`, `order`, `onlineconf`) держат счётчики и гистограммы в оперативной памяти и отдают их по `GET /metrics`.
+2. **`prometheus`** (`:9090`) каждые 5 секунд опрашивает `/metrics` у всех Go-сервисов и экспортёров nginx и узла и сохраняет историю временных рядов в Docker volume `prometheus_data` (TSDB).
 3. **`node-exporter`** (`:9100` внутри сети `vibe_net`) собирает метрики хост-машины (CPU, RAM, диск).
 4. **`grafana`** (`:3000`) запрашивает данные из Prometheus (PromQL) и отображает их на едином дашборде **Vibe Market — Services & Host Metrics**.
 
 ---
+
+Nginx отдаёт статистику внутри сети на `app:8081/stub_status`. Экспортёр публикует `nginx_up`, `nginx_connections_active` и `nginx_http_requests_total` на `nginx-exporter:9113/metrics`. Разбивку по маршрутам, HTTP-кодам и времени ответа дают Go-сервисы.
 
 ## Реализация в Go (`backend/pkg/metrics`)
 
@@ -23,7 +25,7 @@
 
 ## Какие метрики собираются
 
-### 1. HTTP-метрики (все 5 Go-сервисов)
+### 1. HTTP-метрики (все 4 Go-сервисов)
 
 | Метрика | Тип | Labels | Что считает |
 |---|---|---|---|
@@ -59,5 +61,5 @@
   - Единый дашборд: `deployments/monitoring/grafana/dashboards/vibe_market.json`
 
 ### Prometheus & Grafana
-1. **Prometheus Targets:** `http://localhost:9090/targets` — все 6 целей (`app`, `auth`, `catalog`, `order`, `onlineconf`, `node-exporter`) должны быть в статусе `UP`.
-2. **Grafana:** `http://localhost:3000` → Dashboards → **Vibe Market — Services & Host Metrics** (`/d/vibe-market-overview`).
+1. **Prometheus Targets:** `http://localhost:8050/targets` — все 6 целей (`nginx`, `auth`, `catalog`, `order`, `onlineconf`, `node-exporter`) должны быть в статусе `UP`.
+2. **Grafana:** `http://localhost:8051` → Dashboards → **Vibe Market — Services & Host Metrics** (`/d/vibe-market-overview`).
