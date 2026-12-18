@@ -63,7 +63,7 @@ func TestSellerSearchBuildsFiltersAndMapsRows(t *testing.T) {
 	repo, mock := newSellerRepoTest(t)
 	priceMax, ratingMax := 100.0, 5.0
 	params := domain.SellerSearchParams{Category: []string{"Books", ""}, Query: "pen", PriceMin: 10, PriceMax: &priceMax, RatingMin: 2, RatingMax: &ratingMax, Offset: 3, Limit: 7}
-	mock.ExpectQuery("SELECT s.user_id").WithArgs(driver.Value("Books"), driver.Value("pen"), driver.Value("%pen%"), 10.0, 100.0, 2.0, 5.0, 0, uint(3), uint(7)).WillReturnRows(sellerRows().AddRow(1, "A", nil, nil)).RowsWillBeClosed()
+	mock.ExpectQuery("SELECT s.user_id").WithArgs(driver.Value("Books"), driver.Value("pen"), 10.0, 100.0, 2.0, 5.0, 0, uint(3), uint(7)).WillReturnRows(sellerRows().AddRow(1, "A", nil, nil)).RowsWillBeClosed()
 
 	got, err := repo.Search(params)
 	if err != nil {
