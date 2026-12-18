@@ -20,6 +20,23 @@ type errorPatchBasketProductNotFoundResponse struct {
 	ErrMessage string `json:"errMessage"`
 }
 
+type errorBasketCountResponse struct {
+	ErrMessage     string `json:"errMessage"`
+	AvailableCount *int   `json:"availableCount,omitempty"`
+}
+
+func writeBasketCountError(w http.ResponseWriter, err error, invalidMessage string) {
+	response := errorBasketCountResponse{ErrMessage: invalidMessage}
+	var limit *domain.ErrCountLimit
+	if errors.As(err, &limit) {
+		response.AvailableCount = &limit.AvailableCount
+		response.ErrMessage = fmt.Sprintf("Доступное количество товара: %d", limit.AvailableCount)
+	} else if errors.Is(err, domain.ErrCountExceeded) {
+		response.ErrMessage = domain.ErrCountExceeded.Error()
+	}
+	writeJSON(w, http.StatusUnprocessableEntity, response)
+}
+
 type errorBasketIsValidProduct struct {
 	ProductID         int64 `json:"id"`
 	NewAvailableCount uint  `json:"newAvailableCount"`
@@ -186,7 +203,7 @@ func (h *BuyersHandler) PostBasketProduct(w http.ResponseWriter, r *http.Request
 	}
 	if errors.Is(err, domain.ErrCountInvalid) || errors.Is(err, domain.ErrCountExceeded) {
 		logger.Warn(err.Error())
-		w.WriteHeader(http.StatusUnprocessableEntity)
+		writeBasketCountError(w, err, "Укажите количество товара больше нуля")
 		return
 	}
 	if err != nil {
@@ -246,7 +263,7 @@ func (h *BuyersHandler) PatchBasketProduct(w http.ResponseWriter, r *http.Reques
 	}
 	if errors.Is(err, domain.ErrCountInvalid) || errors.Is(err, domain.ErrCountExceeded) {
 		logger.Warn(err.Error())
-		w.WriteHeader(http.StatusUnprocessableEntity)
+		writeBasketCountError(w, err, "Укажите количество товара от нуля")
 		return
 	}
 	if err != nil {

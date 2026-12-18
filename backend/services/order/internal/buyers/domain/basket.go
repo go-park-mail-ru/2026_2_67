@@ -68,3 +68,15 @@ type BasketRepo interface {
 	GetNearestPickupPoint(lat, lng float64) (PickupPoint, error)
 	GetPromocode(code string) (*Promocode, error)
 }
+
+type ErrCountLimit struct {
+	AvailableCount int
+}
+
+func (e *ErrCountLimit) Error() string {
+	return ErrCountExceeded.Error()
+}
+
+func (e *ErrCountLimit) Unwrap() error {
+	return ErrCountExceeded
+}

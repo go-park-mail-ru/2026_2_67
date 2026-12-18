@@ -131,7 +131,7 @@ func (r *BasketRepoPostgres) AddProduct(buyerID int64, productID int64, count in
 	}
 	available := int(response.Products[0].AvailableCount)
 	if count > available {
-		return domain.ErrCountExceeded
+		return &domain.ErrCountLimit{AvailableCount: available}
 	}
 	// PostgreSQL проверяет условие после блокировки строки, включая параллельные добавления.
 	result, err := r.db.Exec(`INSERT INTO basket_product (basket_id, product_id, count)
@@ -147,7 +147,7 @@ func (r *BasketRepoPostgres) AddProduct(buyerID int64, productID int64, count in
 		return fmt.Errorf("проверка добавления товара в корзину: %w", err)
 	}
 	if rows == 0 {
-		return domain.ErrCountExceeded
+		return &domain.ErrCountLimit{AvailableCount: available}
 	}
 	return nil
 }
@@ -175,8 +175,9 @@ func (r *BasketRepoPostgres) UpdateProductCount(buyerID int64, productID int64, 
 	if response == nil || len(response.Products) == 0 {
 		return domain.ErrProductNotFoundInBasket
 	}
-	if count > int(response.Products[0].AvailableCount) {
-		return domain.ErrCountExceeded
+	available := int(response.Products[0].AvailableCount)
+	if count > available {
+		return &domain.ErrCountLimit{AvailableCount: available}
 	}
 	if count == 0 {
 		_, err = r.db.Exec(`DELETE FROM basket_product WHERE basket_id = (SELECT id FROM basket WHERE buyer_id = $1)
