@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
@@ -90,22 +89,18 @@ func TestUpdateProductCountSQL(t *testing.T) {
 			}
 			defer db.Close()
 			repo := NewBasketRepo(db, buyerClient{}, nil, catalogClient{products: []catalog.Product{{ID: 8, AvailableCount: 5}}})
-			q := mock.ExpectQuery("SELECT 1 FROM basket").WithArgs(3, 8)
-			if tc.missing {
-				q.WillReturnError(sql.ErrNoRows)
+			var e *sqlmock.ExpectedExec
+			if tc.count == 0 {
+				e = mock.ExpectExec("DELETE FROM basket_product").WithArgs(3, 8)
 			} else {
-				q.WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(1))
-				var e *sqlmock.ExpectedExec
-				if tc.count == 0 {
-					e = mock.ExpectExec("DELETE FROM basket_product").WithArgs(3, 8)
-				} else {
-					e = mock.ExpectExec("UPDATE basket_product").WithArgs(3, 8, tc.count)
-				}
-				if tc.execErr != nil {
-					e.WillReturnError(tc.execErr)
-				} else {
-					e.WillReturnResult(sqlmock.NewResult(0, 1))
-				}
+				e = mock.ExpectExec("UPDATE basket_product").WithArgs(3, 8, tc.count)
+			}
+			if tc.execErr != nil {
+				e.WillReturnError(tc.execErr)
+			} else if tc.missing {
+				e.WillReturnResult(sqlmock.NewResult(0, 0))
+			} else {
+				e.WillReturnResult(sqlmock.NewResult(0, 1))
 			}
 			if err := repo.UpdateProductCount(3, 8, tc.count); !errors.Is(err, tc.want) {
 				t.Fatalf("error = %v, want %v", err, tc.want)

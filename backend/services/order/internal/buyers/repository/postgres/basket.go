@@ -159,14 +159,9 @@ func (r *BasketRepoPostgres) UpdateProductCount(buyerID int64, productID int64, 
 	if err := r.ensureBuyerExists(buyerID); err != nil {
 		return err
 	}
-	var exists int
-	err := r.db.QueryRow(`SELECT 1 FROM basket b JOIN basket_product bp ON bp.basket_id = b.id
-		WHERE b.buyer_id = $1 AND bp.product_id = $2`, buyerID, productID).Scan(&exists)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.ErrProductNotFoundInBasket
-	}
-	if err != nil {
-		return fmt.Errorf("проверка товара в корзине: %w", err)
+	if count == 0 {
+		return checkBasketProductChange(r.db.Exec(`DELETE FROM basket_product
+			WHERE basket_id = (SELECT id FROM basket WHERE buyer_id = $1) AND product_id = $2`, buyerID, productID))
 	}
 	response, err := r.catalogClient.GetProducts(context.Background(), &catalog.GetProductsRequest{ProductIDs: []int64{productID}})
 	if err != nil {
@@ -179,18 +174,20 @@ func (r *BasketRepoPostgres) UpdateProductCount(buyerID int64, productID int64, 
 	if count > available {
 		return &domain.ErrCountLimit{AvailableCount: available}
 	}
-	if count == 0 {
-		_, err = r.db.Exec(`DELETE FROM basket_product WHERE basket_id = (SELECT id FROM basket WHERE buyer_id = $1)
-			AND product_id = $2`, buyerID, productID)
-		if err != nil {
-			return fmt.Errorf("удаление товара из корзины: %w", err)
-		}
-		return nil
-	}
-	_, err = r.db.Exec(`UPDATE basket_product SET count = $3, updated_at = NOW()
-		WHERE basket_id = (SELECT id FROM basket WHERE buyer_id = $1) AND product_id = $2`, buyerID, productID, count)
+	return checkBasketProductChange(r.db.Exec(`UPDATE basket_product SET count = $3, updated_at = NOW()
+		WHERE basket_id = (SELECT id FROM basket WHERE buyer_id = $1) AND product_id = $2`, buyerID, productID, count))
+}
+
+func checkBasketProductChange(result sql.Result, err error) error {
 	if err != nil {
-		return fmt.Errorf("обновление товара в корзине: %w", err)
+		return fmt.Errorf("изменение товара в корзине: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("проверка изменения товара в корзине: %w", err)
+	}
+	if rows == 0 {
+		return domain.ErrProductNotFoundInBasket
 	}
 	return nil
 }
