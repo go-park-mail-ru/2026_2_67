@@ -129,21 +129,25 @@ func (r *BasketRepoPostgres) AddProduct(buyerID int64, productID int64, count in
 	if err := r.ensureBasketExists(buyerID); err != nil {
 		return err
 	}
-	var currentCount int
-	err = r.db.QueryRow(`SELECT bp.count FROM basket b JOIN basket_product bp ON bp.basket_id = b.id
-		WHERE b.buyer_id = $1 AND bp.product_id = $2`, buyerID, productID).Scan(&currentCount)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("проверка количества в корзине: %w", err)
-	}
-	if currentCount+count > int(response.Products[0].AvailableCount) {
+	available := int(response.Products[0].AvailableCount)
+	if count > available {
 		return domain.ErrCountExceeded
 	}
-	_, err = r.db.Exec(`INSERT INTO basket_product (basket_id, product_id, count)
+	// PostgreSQL проверяет условие после блокировки строки, включая параллельные добавления.
+	result, err := r.db.Exec(`INSERT INTO basket_product (basket_id, product_id, count)
 		SELECT b.id, $2, $3 FROM basket b WHERE b.buyer_id = $1
 		ON CONFLICT (basket_id, product_id)
-		DO UPDATE SET count = basket_product.count + EXCLUDED.count, updated_at = NOW()`, buyerID, productID, count)
+		DO UPDATE SET count = basket_product.count + EXCLUDED.count, updated_at = NOW()
+		WHERE basket_product.count <= $4`, buyerID, productID, count, available-count)
 	if err != nil {
 		return fmt.Errorf("добавление товара в корзину: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("проверка добавления товара в корзину: %w", err)
+	}
+	if rows == 0 {
+		return domain.ErrCountExceeded
 	}
 	return nil
 }

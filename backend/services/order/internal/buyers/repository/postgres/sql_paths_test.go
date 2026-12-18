@@ -32,17 +32,17 @@ func (c catalogClient) GetProducts(context.Context, *catalog.GetProductsRequest,
 func TestAddProductSQL(t *testing.T) {
 	dbErr := errors.New("database failure")
 	for _, tc := range []struct {
-		name     string
-		current  int
-		queryErr error
-		execErr  error
-		want     error
+		name    string
+		count   int
+		rows    int64
+		execErr error
+		want    error
 	}{
-		{name: "new product", queryErr: sql.ErrNoRows},
-		{name: "existing product", current: 2},
-		{name: "stock exceeded", current: 4, want: domain.ErrCountExceeded},
-		{name: "query failure", queryErr: dbErr, want: dbErr},
-		{name: "insert failure", execErr: dbErr, want: dbErr},
+		{name: "new product", count: 2, rows: 1},
+		{name: "exact stock", count: 5, rows: 1},
+		{name: "stock exceeded", count: 2, want: domain.ErrCountExceeded},
+		{name: "too many requested", count: 6, want: domain.ErrCountExceeded},
+		{name: "insert failure", count: 2, execErr: dbErr, want: dbErr},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
@@ -52,21 +52,15 @@ func TestAddProductSQL(t *testing.T) {
 			defer db.Close()
 			repo := NewBasketRepo(db, buyerClient{}, nil, catalogClient{products: []catalog.Product{{ID: 8, AvailableCount: 5}}})
 			mock.ExpectExec("INSERT INTO basket ").WithArgs(3).WillReturnResult(sqlmock.NewResult(0, 1))
-			q := mock.ExpectQuery("SELECT bp.count FROM basket").WithArgs(3, 8)
-			if tc.queryErr != nil {
-				q.WillReturnError(tc.queryErr)
-			} else {
-				q.WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(tc.current))
-			}
-			if tc.want == nil || tc.execErr != nil {
-				e := mock.ExpectExec("INSERT INTO basket_product").WithArgs(3, 8, 2)
+			if tc.count <= 5 {
+				e := mock.ExpectExec(`INSERT INTO basket_product .* WHERE basket_product.count <= \$4`).WithArgs(3, 8, tc.count, 5-tc.count)
 				if tc.execErr != nil {
 					e.WillReturnError(tc.execErr)
 				} else {
-					e.WillReturnResult(sqlmock.NewResult(0, 1))
+					e.WillReturnResult(sqlmock.NewResult(0, tc.rows))
 				}
 			}
-			if err := repo.AddProduct(3, 8, 2); !errors.Is(err, tc.want) {
+			if err := repo.AddProduct(3, 8, tc.count); !errors.Is(err, tc.want) {
 				t.Fatalf("error = %v, want %v", err, tc.want)
 			}
 			if err := mock.ExpectationsWereMet(); err != nil {
