@@ -4,7 +4,12 @@ cd "$(dirname "$0")/../.."
 case "${1:-}" in
     issue)
         docker compose run --rm -T --entrypoint sh certbot -ec '
-            exec certbot certonly --non-interactive --agree-tos --email "$CERTBOT_EMAIL" \
+            if [ -n "$CERTBOT_EMAIL" ]; then
+                set -- --email "$CERTBOT_EMAIL"
+            else
+                set -- --register-unsafely-without-email
+            fi
+            exec certbot certonly --non-interactive --agree-tos "$@" \
                 --webroot -w /var/www/acme --cert-name vibe --ip-address "$SERVER_IP" \
                 --required-profile shortlived --keep-until-expiring'
         ;;

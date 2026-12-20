@@ -15,7 +15,7 @@ services:
     profiles: [tools]
     environment:
       SERVER_IP: ${SERVER_IP}
-      CERTBOT_EMAIL: ${CERTBOT_EMAIL:?Set CERTBOT_EMAIL}
+      CERTBOT_EMAIL: ${CERTBOT_EMAIL:-}
     volumes:
       - certificates:/etc/letsencrypt
       - challenges:/var/www/acme

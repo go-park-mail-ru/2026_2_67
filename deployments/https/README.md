@@ -7,12 +7,12 @@
 1. Под пользователем деплоя фронта выполните `sudo install -d -m 755 -o "$USER" /opt/vibe/frontend`.
 2. Влейте фронтовую ветку в dev. После Actions проверьте `ls -l /opt/vibe/frontend/current/`. Нужны index.html, service-worker.js и onlineconf/index.html. Старый Node.js пока обслуживает сайт.
 3. Влейте бэкенд в dev с обычным .env. Дождитесь успешного деплоя API на 8080. Оба репозитория используют прежние секреты SSH и PROJECT_PATH.
-4. В каталоге бэкенда добавьте в .env три строки, заменив адрес почты на рабочий.
+4. В каталоге бэкенда добавьте в .env настройки ниже. CERTBOT_EMAIL можно пропустить для регистрации без почты.
 
 ```dotenv
 COMPOSE_FILE=docker-compose.yaml:compose.https.yaml
 SERVER_IP=161.104.105.150
-CERTBOT_EMAIL=admin@example.com
+# CERTBOT_EMAIL=admin@example.com
 ```
 
 ## Переключение
@@ -40,4 +40,4 @@ curl -I https://161.104.105.150/service-worker.js
 
 ## Откат
 
-Удалите только задание certificate.sh из crontab через `crontab -e`. Уберите три строки HTTPS из .env и выполните `docker compose up -d --no-deps --force-recreate app`. В каталоге фронта запустите прежний сервер командой `sudo env PORT=80 ONLINECONF_URL=http://127.0.0.1:8025 node server.js --dist`. Для отката одной сборки фронта переключите ссылку current на нужный каталог в releases.
+Удалите только задание certificate.sh из crontab через `crontab -e`. Уберите настройки HTTPS из .env и выполните `docker compose up -d --no-deps --force-recreate app`. В каталоге фронта запустите прежний сервер командой `sudo env PORT=80 ONLINECONF_URL=http://127.0.0.1:8025 node server.js --dist`. Для отката одной сборки фронта переключите ссылку current на нужный каталог в releases.
