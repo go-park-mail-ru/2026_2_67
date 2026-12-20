@@ -14,7 +14,7 @@ case "${1:-}" in
                 --required-profile shortlived --keep-until-expiring'
         ;;
     renew)
-        docker compose run --rm -T certbot renew --cert-name vibe --quiet
+        docker compose run --rm -T certbot renew --quiet
         ;;
     *) echo "Использование: $0 issue|renew" >&2; exit 1 ;;
 esac
