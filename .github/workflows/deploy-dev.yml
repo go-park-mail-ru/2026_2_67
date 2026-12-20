@@ -5,6 +5,8 @@ on:
     branches: [ dev ] 
   workflow_dispatch:
 
+concurrency: backend-dev
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -35,6 +37,7 @@ jobs:
 
             docker compose config -q
             docker compose pull nginx-exporter
+            export COMPOSE_PARALLEL_LIMIT=2
             docker compose build app auth onlineconf catalog order
             docker compose run --rm --no-deps -T app nginx -t
             docker compose up -d
