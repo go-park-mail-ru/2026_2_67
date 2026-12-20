@@ -30,7 +30,7 @@ jobs:
 
             echo "==> Обновление ветки ${BRANCH}"
             git checkout "${BRANCH}"
-            git pull
+            git pull --ff-only origin dev
             echo "==> Ветка ${BRANCH} актуализирована"
 
             docker compose config -q
@@ -43,6 +43,9 @@ jobs:
             for attempt in $(seq 1 30); do
               if docker compose exec -T app wget -T 3 -qO /dev/null 'http://127.0.0.1:8080/api/v1/products/search?query=test&limit=2'; then
                 echo "API доступен через nginx"
+                if docker compose exec -T app printenv SERVER_IP >/dev/null; then
+                  ./deployments/https/check.sh
+                fi
                 exit 0
               fi
               sleep 2

@@ -1,3 +1,4 @@
 backend/bin/**
 .env
 __pycache__/**
+/.certbot-renew.log

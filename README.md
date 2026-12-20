@@ -44,3 +44,7 @@ curl -fsS 'http://localhost:8080/api/v1/products/search?query=test&limit=2'
 ```
 
 [Мониторинг nginx и Go-сервисов](backend/docs/monitoring/README.md)
+
+## HTTPS на сервере
+
+[Первый запуск, продление сертификата и откат](deployments/https/README.md)
