@@ -48,14 +48,14 @@ func TestBuyerRepoExistsAndSelect(t *testing.T) {
 		buyer.description, buyer.avatar_url, buyer.telephone, buyer.created_at, buyer.updated_at
 		FROM auth.buyer LEFT JOIN auth."user" AS u ON buyer.user_id = u.id WHERE u.id = $1`
 	mock.ExpectQuery(query).WithArgs(int64(3)).WillReturnRows(sqlmock.NewRows([]string{"id", "email", "password_hash", "created_at", "updated_at", "name", "surname", "patronymic", "birth_date", "description", "avatar_url", "telephone", "buyer_created", "buyer_updated"}).AddRow(3, "a@b.test", "hash", now, now, "Alice", surname, patronymic, now, description, nil, nil, now, now))
-	buyer, user, err := repo.SelectByUserIDWithUser(3)
+	buyer, user, err := repo.SelectByUserIDWithUser(context.Background(), 3)
 	wantBuyer := domain.Buyer{UserID: 3, Name: "Alice", Surname: &surname, Patronymic: &patronymic, BirthDate: &now, Description: &description, CreatedAt: now, UpdatedAt: now}
 	wantUser := authDomain.User{UserID: 3, Email: "a@b.test", PasswordHash: "hash", CreatedAt: now, UpdatedAt: now}
 	if err != nil || !reflect.DeepEqual(buyer, wantBuyer) || !reflect.DeepEqual(user, wantUser) {
 		t.Fatalf("SelectByUserIDWithUser() = %#v, %#v, %v", buyer, user, err)
 	}
 	mock.ExpectQuery(query).WithArgs(int64(9)).WillReturnError(sql.ErrNoRows)
-	_, _, err = repo.SelectByUserIDWithUser(9)
+	_, _, err = repo.SelectByUserIDWithUser(context.Background(), 9)
 	if !errors.Is(err, authDomain.ErrUserIDNotFound) {
 		t.Fatalf("not found error = %v", err)
 	}

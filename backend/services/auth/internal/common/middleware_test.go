@@ -92,7 +92,7 @@ func TestEndpointLogMiddleware(t *testing.T) {
 				want = http.StatusOK
 			}
 			fields := entries[1].ContextMap()
-			if fields["status_code"] != int64(want) || fields["http_request"] != "GET /path?x=1" {
+			if fields["status_code"] != int64(want) || fields["http_request"] != "GET /path" {
 				t.Errorf("response log fields = %v", fields)
 			}
 		})

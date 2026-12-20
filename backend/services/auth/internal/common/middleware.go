@@ -3,10 +3,11 @@ package common
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"slices"
+	"time"
 
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
 
@@ -84,12 +85,15 @@ const LoggerContextKey contextKey = "logger"
 func EndpointLogMiddleware(logger *zap.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			started := time.Now()
+			requestID := uuid.NewString()
+			w.Header().Set("X-Request-ID", requestID)
 			endpointLogger := logger.With(
-				zap.String("http_request", fmt.Sprintf("%s %s", r.Method, r.URL.RequestURI())),
-				zap.String("remote_addr", r.RemoteAddr))
+				zap.String("request_id", requestID), zap.String("service", "auth"),
+				zap.String("http_request", r.Method+" "+r.URL.Path),
+				zap.String("method", r.Method))
 
-			requestLogMsg := fmt.Sprintf("Request. %s: %s %s", r.RemoteAddr, r.Method, r.URL.RequestURI())
-			endpointLogger.Debug(requestLogMsg)
+			endpointLogger.Info("http.request")
 			httpResponse := &httpResponseWriter{ResponseWriter: w}
 
 			ctx := context.WithValue(r.Context(), LoggerContextKey, endpointLogger)
@@ -100,8 +104,7 @@ func EndpointLogMiddleware(logger *zap.Logger) func(http.Handler) http.Handler {
 			if statusCode == 0 {
 				statusCode = 200
 			}
-			answerLogMsg := fmt.Sprintf("Response. %s: %s %s", r.RemoteAddr, r.Method, r.URL.RequestURI())
-			endpointLogger.Debug(answerLogMsg, zap.Int("status_code", statusCode))
+			endpointLogger.Info("http.response", zap.Int("status_code", statusCode), zap.Duration("duration", time.Since(started)))
 		})
 	}
 }

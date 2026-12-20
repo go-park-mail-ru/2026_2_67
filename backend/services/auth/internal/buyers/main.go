@@ -16,7 +16,7 @@ func NewServeMux(buyerRepo domain.BuyerRepo, userRepo authDomain.UserRepo, avata
 	mux := http.NewServeMux()
 	h := delivery.NewBuyersHandler(logger, avatarRepo, usecase.NewBuyerUsecase(buyerRepo, avatarRepo, userRepo))
 	mux.Handle("/{id}/profile", common.MultimethodEndpointMiddleware(map[string]http.Handler{
-		http.MethodGet:   http.HandlerFunc(h.Buyer),
+		http.MethodGet:   middleware.DefaultAuthMiddleware(secret)(http.HandlerFunc(h.Buyer)),
 		http.MethodPatch: middleware.DefaultAuthMiddleware(secret)(http.HandlerFunc(h.PatchBuyer)),
 	}))
 	return mux

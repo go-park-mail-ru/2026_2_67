@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"go.uber.org/zap"
+	"time"
+	"vibe_market/backend/services/auth/internal/common"
 
 	authDomain "vibe_market/backend/services/auth/internal/auth/domain"
 	"vibe_market/backend/services/auth/internal/buyers/domain"
@@ -22,8 +25,9 @@ func (r *BuyerRepoPostgres) Exists(ctx context.Context, buyerID int64) (bool, er
 	return exists, err
 }
 
-func (r *BuyerRepoPostgres) SelectByUserIDWithUser(userID int64) (domain.Buyer, authDomain.User, error) {
-	row := r.db.QueryRow(`SELECT u.id, u.email, u.password_hash, u.created_at, u.updated_at,
+func (r *BuyerRepoPostgres) SelectByUserIDWithUser(ctx context.Context, userID int64) (domain.Buyer, authDomain.User, error) {
+	started := time.Now()
+	row := r.db.QueryRowContext(ctx, `SELECT u.id, u.email, u.password_hash, u.created_at, u.updated_at,
 		buyer.name, buyer.surname, buyer.patronymic, buyer.birth_date,
 		buyer.description, buyer.avatar_url, buyer.telephone, buyer.created_at, buyer.updated_at
 		FROM auth.buyer LEFT JOIN auth."user" AS u ON buyer.user_id = u.id WHERE u.id = $1`, userID)
@@ -32,6 +36,13 @@ func (r *BuyerRepoPostgres) SelectByUserIDWithUser(userID int64) (domain.Buyer, 
 	err := row.Scan(&user.UserID, &user.Email, &user.PasswordHash, &user.CreatedAt, &user.UpdatedAt,
 		&buyer.Name, &buyer.Surname, &buyer.Patronymic, &buyer.BirthDate, &buyer.Description,
 		&buyer.AvatarURL, &buyer.Telephone, &buyer.CreatedAt, &buyer.UpdatedAt)
+	if logger, ok := ctx.Value(common.LoggerContextKey).(*zap.Logger); ok {
+		result := "ok"
+		if err != nil {
+			result = "error"
+		}
+		logger.Info("db", zap.String("operation", "buyer.select_profile"), zap.Duration("duration", time.Since(started)), zap.String("result", result))
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return buyer, user, authDomain.ErrUserIDNotFound
 	}

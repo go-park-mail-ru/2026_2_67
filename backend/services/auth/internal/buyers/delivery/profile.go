@@ -38,7 +38,17 @@ func (h *BuyersHandler) Buyer(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	out, err := h.usecase.Buyer(userID)
+	accessToken, _ := r.Context().Value(middleware.AccessTokenPayloadKey).(*authDomain.AccessTokenPayload)
+	if accessToken == nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if accessToken.UserID != userID {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	out, err := h.usecase.Buyer(r.Context(), userID)
 	if errors.Is(err, authDomain.ErrUserIDNotFound) {
 		w.WriteHeader(http.StatusNotFound)
 		return

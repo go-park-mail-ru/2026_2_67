@@ -23,7 +23,7 @@ type buyerRepo struct {
 }
 
 func (r *buyerRepo) InsertTx(context.Context, domain.Buyer) error { panic("unexpected InsertTx") }
-func (r *buyerRepo) SelectByUserIDWithUser(id int64) (domain.Buyer, authDomain.User, error) {
+func (r *buyerRepo) SelectByUserIDWithUser(_ context.Context, id int64) (domain.Buyer, authDomain.User, error) {
 	return r.selectBuyer(id)
 }
 func (r *buyerRepo) UpdateTx(ctx context.Context, b domain.Buyer) error { return r.update(ctx, b) }
@@ -96,7 +96,7 @@ func TestBuyer(t *testing.T) {
 				}
 				return tt.buyer, authDomain.User{Email: "jane@example.com"}, tt.err
 			}}
-			got, err := usecase.NewBuyerUsecase(repo, nil, nil).Buyer(7)
+			got, err := usecase.NewBuyerUsecase(repo, nil, nil).Buyer(context.Background(), 7)
 			if !errors.Is(err, tt.wantErr) || got != tt.want {
 				t.Fatalf("got=%#v err=%v", got, err)
 			}

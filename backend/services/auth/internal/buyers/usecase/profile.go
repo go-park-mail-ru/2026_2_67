@@ -35,8 +35,8 @@ func str(value *string) string {
 	return *value
 }
 
-func (u *BuyerUsecase) Buyer(userID int64) (BuyerOutDTO, error) {
-	buyer, user, err := u.buyerRepo.SelectByUserIDWithUser(userID)
+func (u *BuyerUsecase) Buyer(ctx context.Context, userID int64) (BuyerOutDTO, error) {
+	buyer, user, err := u.buyerRepo.SelectByUserIDWithUser(ctx, userID)
 	if errors.Is(err, authDomain.ErrUserIDNotFound) {
 		return BuyerOutDTO{}, authDomain.ErrUserIDNotFound
 	}
@@ -105,7 +105,7 @@ func (u *BuyerUsecase) PatchBuyer(dto PatchBuyerInDTO) (BuyerOutDTO, error) {
 		avatarURL := "/" + *buyer.AvatarURL
 		buyer.AvatarURL = &avatarURL
 	}
-	current, _, err := u.buyerRepo.SelectByUserIDWithUser(dto.UserID)
+	current, _, err := u.buyerRepo.SelectByUserIDWithUser(context.Background(), dto.UserID)
 	if err != nil {
 		return BuyerOutDTO{}, err
 	}
@@ -124,7 +124,7 @@ func (u *BuyerUsecase) PatchBuyer(dto PatchBuyerInDTO) (BuyerOutDTO, error) {
 		return BuyerOutDTO{}, err
 	}
 	u.userRepo.CommitTx(ctx)
-	return u.Buyer(dto.UserID)
+	return u.Buyer(context.Background(), dto.UserID)
 }
 
 func (u *BuyerUsecase) PatchBuyerAvatar(dto PatchBuyerAvatarInDTO) error {

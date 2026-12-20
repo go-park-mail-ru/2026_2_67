@@ -24,7 +24,7 @@ type Buyer struct {
 
 type BuyerRepo interface {
 	InsertTx(ctx context.Context, buyer Buyer) error
-	SelectByUserIDWithUser(userID int64) (Buyer, authDomain.User, error)
+	SelectByUserIDWithUser(ctx context.Context, userID int64) (Buyer, authDomain.User, error)
 	UpdateTx(ctx context.Context, buyer Buyer) error
 }
 

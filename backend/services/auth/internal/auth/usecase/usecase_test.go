@@ -53,7 +53,7 @@ type buyerRepoStub struct {
 }
 
 func (r buyerRepoStub) InsertTx(c context.Context, b buyerDomain.Buyer) error { return r.insert(c, b) }
-func (buyerRepoStub) SelectByUserIDWithUser(int64) (buyerDomain.Buyer, authDomain.User, error) {
+func (buyerRepoStub) SelectByUserIDWithUser(context.Context, int64) (buyerDomain.Buyer, authDomain.User, error) {
 	return buyerDomain.Buyer{}, authDomain.User{}, nil
 }
 func (buyerRepoStub) UpdateTx(context.Context, buyerDomain.Buyer) error { return nil }

@@ -99,4 +99,4 @@ coverage:
 	$(GO) test -coverprofile=$(BIN_DIR)/coverage.raw ./...
 	sh scripts/filter-coverage.sh $(BIN_DIR)/coverage.raw $(BIN_DIR)/coverage.out
 	$(GO) tool cover -func=$(BIN_DIR)/coverage.out
-	@$(GO) tool cover -func=$(BIN_DIR)/coverage.out | awk '/^total:/ { sub(/%/, "", $$3); if ($$3 < 60) exit 1 }'
+	@$(GO) tool cover -func=$(BIN_DIR)/coverage.out | awk '/^total:/ { sub(/%/, "", $$3); if ($3 <= 60) exit 1 }'
