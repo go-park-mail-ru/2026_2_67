@@ -7,12 +7,14 @@ import (
 	"vibe_market/backend/services/catalog/internal/sellers/domain"
 )
 
+//easyjson:json
 type sellerJSON struct {
 	UserID    int64  `json:"id"`
 	Name      string `json:"name"`
 	AvatarURL string `json:"avatarUrl"`
 }
 
+//easyjson:json
 type sellersResponse struct {
 	Sellers []sellerJSON `json:"sellers"`
 }

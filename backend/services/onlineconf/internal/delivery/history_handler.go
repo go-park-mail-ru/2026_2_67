@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 )
 
+//easyjson:json
 type historyItemResponse struct {
 	ID         int64            `json:"id"`
 	EntityType string           `json:"entityType"`
@@ -24,6 +25,7 @@ type historyItemResponse struct {
 	CreatedAt  time.Time        `json:"createdAt"`
 }
 
+//easyjson:json
 type historyResponse struct {
 	History []historyItemResponse `json:"history"`
 }

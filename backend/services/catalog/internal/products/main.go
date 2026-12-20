@@ -12,7 +12,13 @@ import (
 	"go.uber.org/zap"
 )
 
-func NewServeMux(productRepo domain.ProductRepo, productReviewRepo domain.ProductReviewRepo, orderRepo ordersclient.Repo, onlineConf delivery.FlagEvaluator, logger *zap.Logger, authClient *authmiddleware.Client) *http.ServeMux {
+func NewServeMux(productRepo interface {
+	domain.ProductRepo
+	domain.RecommendationRepo
+}, productReviewRepo domain.ProductReviewRepo, orderRepo interface {
+	ordersclient.Repo
+	usecase.RecommendationSource
+}, onlineConf delivery.FlagEvaluator, logger *zap.Logger, authClient *authmiddleware.Client) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	productUsecase := usecase.NewProductUsecase(productRepo)
@@ -49,6 +55,19 @@ func NewServeMux(productRepo domain.ProductRepo, productReviewRepo domain.Produc
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		}
 	}))
+
+	recommendations := usecase.RecommendationsUsecase{Repo: productRepo, Source: orderRepo}
+	featured := delivery.RecommendationsHandler(recommendations, domain.Recommended, logger)
+	authenticatedFeatured := authClient.Middleware(featured)
+	mux.Handle("GET /recommendations", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, supplied := r.Header["Authorization"]; supplied {
+			authenticatedFeatured.ServeHTTP(w, r)
+			return
+		}
+		featured.ServeHTTP(w, r)
+	}))
+	mux.Handle("GET /{id}/similar", delivery.RecommendationsHandler(recommendations, domain.Similar, logger))
+	mux.Handle("GET /{id}/together", delivery.RecommendationsHandler(recommendations, domain.Together, logger))
 
 	return mux
 }

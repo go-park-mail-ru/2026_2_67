@@ -19,6 +19,7 @@ import (
 	"vibe_market/backend/services/auth/internal/buyers/usecase"
 )
 
+//easyjson:json
 type buyerResponse struct {
 	Name        string `json:"name"`
 	Surname     string `json:"surname"`
@@ -55,6 +56,7 @@ func (h *BuyersHandler) Buyer(w http.ResponseWriter, r *http.Request) {
 const maxAvatarSize = 16 << 20
 const maxBodySize = maxAvatarSize + 1<<20
 
+//easyjson:json
 type errorPatchBuyerResponse struct {
 	NameErrMessage        string `json:"nameErrMessage"`
 	SurnameErrMessage     string `json:"surnameErrMessage"`

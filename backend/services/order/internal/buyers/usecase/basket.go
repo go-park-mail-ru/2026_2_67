@@ -31,9 +31,10 @@ type IsValidOutDTO struct {
 }
 
 type PreviewBasketInDTO struct {
-	Longitude float64
-	Latitude  float64
-	Promocode string
+	SkipPickup bool
+	Longitude  float64
+	Latitude   float64
+	Promocode  string
 }
 
 type PreviewBasketProductOutDTO struct {
@@ -186,9 +187,13 @@ func (u *BasketUsecaseImpl) PreviewBasket(
 		return PreviewBasketOutDTO{}, valErrs, stockErrors, domain.ErrCountExceeded
 	}
 
-	pickup, err := u.basketRepo.GetNearestPickupPoint(dto.Latitude, dto.Longitude)
-	if err != nil {
-		return PreviewBasketOutDTO{}, valErrs, nil, err
+	var pickupPoint PreviewBasketPickupPointOutDTO
+	if !dto.SkipPickup {
+		pickup, err := u.basketRepo.GetNearestPickupPoint(dto.Latitude, dto.Longitude)
+		if err != nil {
+			return PreviewBasketOutDTO{}, valErrs, nil, err
+		}
+		pickupPoint = PreviewBasketPickupPointOutDTO{Longitude: pickup.Longitude, Latitude: pickup.Latitude}
 	}
 
 	var totalOriginal int
@@ -229,14 +234,11 @@ func (u *BasketUsecaseImpl) PreviewBasket(
 	out := PreviewBasketOutDTO{
 		Products:             products,
 		ExpectedDeliveryDate: deliveryDate,
-		PickupPoint: PreviewBasketPickupPointOutDTO{
-			Longitude: pickup.Longitude,
-			Latitude:  pickup.Latitude,
-		},
-		Price:              float64(totalOriginal) / 100,
-		PriceWithPromocode: float64(totalWithPromocode) / 100,
-		PriceWithDiscount:  float64(totalWithDiscount) / 100,
-		PriceResult:        float64(totalResult) / 100,
+		PickupPoint:          pickupPoint,
+		Price:                float64(totalOriginal) / 100,
+		PriceWithPromocode:   float64(totalWithPromocode) / 100,
+		PriceWithDiscount:    float64(totalWithDiscount) / 100,
+		PriceResult:          float64(totalResult) / 100,
 	}
 
 	return out, valErrs, nil, nil

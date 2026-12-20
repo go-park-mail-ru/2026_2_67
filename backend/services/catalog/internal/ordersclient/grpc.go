@@ -38,3 +38,7 @@ func (r *GRPCRepo) SelectByProductIDAndBuyerID(productID, buyerID int64) ([]Orde
 	}
 	return []Order{{OrderStatusID: 4}}, nil
 }
+
+func (r *GRPCRepo) GetRecommendationSignals(ctx context.Context, request *orderContract.RecommendationSignalsRequest) (*orderContract.RecommendationSignalsResponse, error) {
+	return orderContract.GetRecommendationSignals(ctx, r.connection, request)
+}

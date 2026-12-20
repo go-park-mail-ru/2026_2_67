@@ -12,26 +12,31 @@ import (
 	"go.uber.org/zap"
 )
 
+//easyjson:json
 type orderLimitsConfig struct {
 	MaxItems  int     `json:"maxItems"`
 	MinAmount float64 `json:"minAmount"`
 }
 
+//easyjson:json
 type orderLimitErrorResponse struct {
 	ErrMessage string `json:"errMessage"`
 }
 
+//easyjson:json
 type createOrderRequest struct {
 	PickupPointID *int64 `json:"pickupPointId"`
 	Promocode     string `json:"promocode"`
 }
 
+//easyjson:json
 type orderValidationResponse struct {
 	ErrMessage              string `json:"errMessage"`
 	PickupPointIDErrMessage string `json:"errPickupPointIdMessage"`
 	PromocodeErrMessage     string `json:"promocodeErrMessage"`
 }
 
+//easyjson:json
 type productStockErrorItem struct {
 	ProductID  int64  `json:"productId"`
 	Name       string `json:"name"`
@@ -39,6 +44,7 @@ type productStockErrorItem struct {
 	ErrMessage string `json:"errMessage"`
 }
 
+//easyjson:json
 type orderStockErrorResponse struct {
 	ErrMessage  string                  `json:"errMessage"`
 	ProductErrs []productStockErrorItem `json:"productErrs"`

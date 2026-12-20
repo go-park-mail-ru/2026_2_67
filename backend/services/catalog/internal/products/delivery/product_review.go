@@ -14,21 +14,25 @@ import (
 	"vibe_market/backend/services/catalog/internal/products/usecase"
 )
 
+//easyjson:json
 type postProductReviewRequest struct {
 	Review string `json:"review"`
 	Rating int    `json:"rating"`
 }
 
+//easyjson:json
 type postProductReview422Response struct {
 	ErrMessage string `json:"errMessage"`
 }
 
+//easyjson:json
 type reviewCursorJSON struct {
 	CreatedAt time.Time `json:"createdAt"`
 	BuyerID   int64     `json:"buyerId"`
 	Rating    int       `json:"rating"`
 }
 
+//easyjson:json
 type getProductReviewItemResponse struct {
 	BuyerID         int64     `json:"buyerId"`
 	BuyerName       string    `json:"buyerName"`
@@ -40,6 +44,7 @@ type getProductReviewItemResponse struct {
 	CreatedAt       time.Time `json:"createdAt"`
 }
 
+//easyjson:json
 type getProductReviewsResponse struct {
 	Reviews    []getProductReviewItemResponse `json:"reviews"`
 	NextCursor string                         `json:"nextCursor"`
@@ -214,11 +219,13 @@ func (h *ProductsHandler) PostProductReview(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+//easyjson:json
 type productReviewResponse struct {
 	Rating int    `json:"rating"`
 	Review string `json:"review"`
 }
 
+//easyjson:json
 type patchProductReviewRequest struct {
 	Rating *int   `json:"rating"`
 	Review string `json:"review"`

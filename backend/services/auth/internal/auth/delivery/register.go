@@ -10,16 +10,19 @@ import (
 	"vibe_market/backend/services/auth/internal/auth/usecase"
 )
 
+//easyjson:json
 type registerRequest struct {
 	Email    *string `json:"email"`
 	Password *string `json:"password"`
 }
 
+//easyjson:json
 type unregisteredResponse struct {
 	EmailErrMsg    string `json:"emailErrMessage"`
 	PasswordErrMsg string `json:"passwordErrMessage"`
 }
 
+//easyjson:json
 type registerResponse struct {
 	UserID      int64  `json:"userId"`
 	AccessToken string `json:"accessToken"`

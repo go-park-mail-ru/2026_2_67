@@ -8,6 +8,7 @@ import (
 	"vibe_market/backend/services/auth/internal/auth/usecase"
 )
 
+//easyjson:json
 type refreshResponse struct {
 	AcccessToken string `json:"accessToken"`
 }

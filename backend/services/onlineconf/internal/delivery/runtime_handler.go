@@ -10,11 +10,13 @@ import (
 	"go.uber.org/zap"
 )
 
+//easyjson:json
 type runtimeFrontendResponse struct {
 	Configs map[string]json.RawMessage `json:"configs"`
 	Flags   map[string]bool            `json:"flags"`
 }
 
+//easyjson:json
 type snapshotConfigResponse struct {
 	Scope     string          `json:"scope"`
 	Key       string          `json:"key"`
@@ -22,6 +24,7 @@ type snapshotConfigResponse struct {
 	Value     json.RawMessage `json:"value"`
 }
 
+//easyjson:json
 type snapshotFlagResponse struct {
 	Scope          string  `json:"scope"`
 	Key            string  `json:"key"`
@@ -31,6 +34,7 @@ type snapshotFlagResponse struct {
 	Blacklist      []int64 `json:"blacklist"`
 }
 
+//easyjson:json
 type snapshotResponse struct {
 	Configs []snapshotConfigResponse `json:"configs"`
 	Flags   []snapshotFlagResponse   `json:"flags"`

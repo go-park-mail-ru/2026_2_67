@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 )
 
+//easyjson:json
 type getProductResponse struct {
 	ID              int64    `json:"id"`
 	Name            string   `json:"name"`
@@ -35,6 +36,7 @@ type getProductResponse struct {
 	WasReview       bool     `json:"wasReview"`
 }
 
+//easyjson:json
 type errorProductNotFoundResponse struct {
 	ErrMessage string `json:"errMessage"`
 }

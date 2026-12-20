@@ -13,10 +13,10 @@ import (
 	"time"
 
 	authContract "vibe_market/backend/contracts/auth"
-	"vibe_market/backend/pkg/metrics"
 	"vibe_market/backend/contracts/catalog"
 	"vibe_market/backend/contracts/order"
 	"vibe_market/backend/contracts/stock"
+	"vibe_market/backend/pkg/metrics"
 	"vibe_market/backend/services/order/internal/auth/middleware"
 	"vibe_market/backend/services/order/internal/buyers"
 	buyerRepo "vibe_market/backend/services/order/internal/buyers/repository/postgres"
@@ -91,6 +91,7 @@ func main() {
 	orderServer := grpcserver.NewServer(ordersRepository)
 	order.RegisterOrderServiceServer(grpcServer, orderServer)
 	order.RegisterProductSalesServiceServer(grpcServer, orderServer)
+	order.RegisterRecommendationServiceServer(grpcServer, grpcserver.NewRecommendationServer(ordersRepository))
 	go func() {
 		if serveErr := grpcServer.Serve(grpcListener); serveErr != nil {
 			logger.Error("Order gRPC остановлен", zap.Error(serveErr))
@@ -108,7 +109,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", metrics.Handler())
-	mux.Handle("/api/v1/buyers/", http.StripPrefix("/api/v1/buyers", buyers.NewServeMux(basketRepository, authClient, logger)))
+	mux.Handle("/api/v1/buyers/", http.StripPrefix("/api/v1/buyers", buyers.NewServeMux(basketRepository, buyerRepo.NewNotificationRepo(db), authClient, logger)))
 	mux.Handle("/api/v1/orders/", http.StripPrefix("/api/v1/orders", orders.NewServeMux(ordersRepository, authClient, onlineConf, logger)))
 	mux.Handle("/api/v1/pickup_points/", http.StripPrefix("/api/v1/pickup_points", pickup_points.NewServeMux(pickupRepository, logger)))
 

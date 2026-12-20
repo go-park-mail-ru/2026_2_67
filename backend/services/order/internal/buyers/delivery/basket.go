@@ -12,14 +12,17 @@ import (
 	"vibe_market/backend/services/order/internal/buyers/usecase"
 )
 
+//easyjson:json
 type errorPostBasketProductNotFoundResponse struct {
 	ErrMessage string `json:"errMessage"`
 }
 
+//easyjson:json
 type errorPatchBasketProductNotFoundResponse struct {
 	ErrMessage string `json:"errMessage"`
 }
 
+//easyjson:json
 type errorBasketCountResponse struct {
 	ErrMessage     string `json:"errMessage"`
 	AvailableCount *int   `json:"availableCount,omitempty"`
@@ -37,15 +40,18 @@ func writeBasketCountError(w http.ResponseWriter, err error, invalidMessage stri
 	writeJSON(w, http.StatusUnprocessableEntity, response)
 }
 
+//easyjson:json
 type errorBasketIsValidProduct struct {
 	ProductID         int64 `json:"id"`
 	NewAvailableCount uint  `json:"newAvailableCount"`
 }
 
+//easyjson:json
 type errorBasketIsValidResponse struct {
 	Products []errorBasketIsValidProduct `json:"products"`
 }
 
+//easyjson:json
 type postPreviewBasketValidationResponse struct {
 	ErrMessage          string `json:"errMessage"`
 	LongitudeErrMessage string `json:"longitudeErrMessage"`
@@ -53,6 +59,7 @@ type postPreviewBasketValidationResponse struct {
 	PromocodeErrMessage string `json:"promocodeErrMessage"`
 }
 
+//easyjson:json
 type postPreviewBasketProductError struct {
 	ProductID  int64  `json:"productId"`
 	Name       string `json:"name"`
@@ -60,20 +67,24 @@ type postPreviewBasketProductError struct {
 	ErrMessage string `json:"errMessage"`
 }
 
+//easyjson:json
 type postPreviewBasketStockResponse struct {
 	ErrMessage  string                          `json:"errMessage"`
 	ProductsErr []postPreviewBasketProductError `json:"productsErr"`
 }
 
+//easyjson:json
 type postBasketProductRequest struct {
 	ProductID *int64 `json:"productId"`
 	Count     *int   `json:"count"`
 }
 
+//easyjson:json
 type patchBasketProductRequest struct {
 	Count *int `json:"count"`
 }
 
+//easyjson:json
 type postPreviewBasketRequest struct {
 	Longitude *float64 `json:"longitude"`
 	Latitude  *float64 `json:"latitude"`
@@ -276,6 +287,12 @@ func (h *BuyersHandler) PatchBasketProduct(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *BuyersHandler) PreviewBasket(w http.ResponseWriter, r *http.Request) {
+	h.previewBasket(w, r, false)
+}
+func (h *BuyersHandler) PreviewPromocode(w http.ResponseWriter, r *http.Request) {
+	h.previewBasket(w, r, true)
+}
+func (h *BuyersHandler) previewBasket(w http.ResponseWriter, r *http.Request, skipPickup bool) {
 	logger := h.logger(r.Context())
 
 	buyerID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -293,7 +310,7 @@ func (h *BuyersHandler) PreviewBasket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req postPreviewBasketRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Longitude == nil || req.Latitude == nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (!skipPickup && (req.Longitude == nil || req.Latitude == nil)) || (skipPickup && req.Promocode == nil) {
 		logger.Warn("некорректное тело запроса на предварительный просмотр корзины")
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -304,11 +321,11 @@ func (h *BuyersHandler) PreviewBasket(w http.ResponseWriter, r *http.Request) {
 		promocode = *req.Promocode
 	}
 
-	out, valErrs, stockErrors, err := h.basketUsecase.PreviewBasket(buyerID, usecase.PreviewBasketInDTO{
-		Longitude: *req.Longitude,
-		Latitude:  *req.Latitude,
-		Promocode: promocode,
-	})
+	dto := usecase.PreviewBasketInDTO{Promocode: promocode, SkipPickup: skipPickup}
+	if !skipPickup {
+		dto.Longitude, dto.Latitude = *req.Longitude, *req.Latitude
+	}
+	out, valErrs, stockErrors, err := h.basketUsecase.PreviewBasket(buyerID, dto)
 
 	if valErrs.HasErrors() {
 		logger.Warn("ошибки валидации предварительного просмотра корзины")

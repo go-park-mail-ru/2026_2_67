@@ -3,12 +3,34 @@ name: Deploy to Dev Server
 on:
   push:
     branches: [ dev ] 
+  pull_request:
+    branches: [ dev ]
   workflow_dispatch:
 
 concurrency: backend-dev
 
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Generate JSON codecs
+        run: |
+          make generate
+          git diff --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
+      - name: Lint
+        run: make lint
+      - name: Build
+        run: go build ./...
+      - name: Tests and coverage (minimum 60%)
+        run: make coverage
   deploy:
+    needs: checks
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code

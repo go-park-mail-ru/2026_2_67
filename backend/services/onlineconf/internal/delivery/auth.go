@@ -8,6 +8,7 @@ import (
 	"strings"
 )
 
+//easyjson:json
 type accessTokenPayload struct {
 	UserID int64 `json:"UserID"`
 	jwt.RegisteredClaims

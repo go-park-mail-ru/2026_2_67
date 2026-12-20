@@ -5,12 +5,14 @@ import (
 	"net/http"
 )
 
+//easyjson:json
 type pickupPointJSON struct {
 	ID        int64   `json:"id"`
 	Longitude float64 `json:"longitude"`
 	Latitude  float64 `json:"latitude"`
 }
 
+//easyjson:json
 type pickupPointsResponse struct {
 	PickupPoints []pickupPointJSON `json:"pickupPoints"`
 }

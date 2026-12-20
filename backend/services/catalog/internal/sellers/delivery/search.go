@@ -6,12 +6,14 @@ import (
 	"strconv"
 )
 
+//easyjson:json
 type searchSellerResponse struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
 	AvatarURL string `json:"avatarUrl"`
 }
 
+//easyjson:json
 type searchResponse struct {
 	Sellers []searchSellerResponse `json:"sellers"`
 }

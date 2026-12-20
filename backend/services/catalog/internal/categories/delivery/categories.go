@@ -8,12 +8,14 @@ import (
 	"vibe_market/backend/services/catalog/internal/categories/domain"
 )
 
+//easyjson:json
 type categoryJSON struct {
 	ID         int64  `json:"id"`
 	Category   string `json:"category"`
 	PictureURL string `json:"pictureUrl"`
 }
 
+//easyjson:json
 type categoriesResponse struct {
 	Categories []categoryJSON `json:"categories"`
 }

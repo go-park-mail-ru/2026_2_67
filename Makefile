@@ -86,3 +86,17 @@ help:
 test:
 	go test -coverprofile=$(BIN_DIR)/coverage.out ./... >/dev/null 2>&1
 	go tool cover -func=$(BIN_DIR)/coverage.out | grep "total"
+
+.PHONY: generate lint coverage
+generate:
+	sh scripts/generate-json.sh
+
+lint:
+	$(GO) vet ./...
+
+coverage:
+	@mkdir -p $(BIN_DIR)
+	$(GO) test -coverprofile=$(BIN_DIR)/coverage.raw ./...
+	sh scripts/filter-coverage.sh $(BIN_DIR)/coverage.raw $(BIN_DIR)/coverage.out
+	$(GO) tool cover -func=$(BIN_DIR)/coverage.out
+	@$(GO) tool cover -func=$(BIN_DIR)/coverage.out | awk '/^total:/ { sub(/%/, "", $$3); if ($$3 < 60) exit 1 }'

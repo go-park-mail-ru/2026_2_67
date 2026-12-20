@@ -9,11 +9,13 @@ import (
 	"vibe_market/backend/services/auth/internal/auth/usecase"
 )
 
+//easyjson:json
 type resetPasswordRequest struct {
 	Password    *string `json:"password"`
 	NewPassword *string `json:"newPassword"`
 }
 
+//easyjson:json
 type resetPasswordErrResponse struct {
 	PasswordErrMsg string `json:"passwordErrMessage"`
 }

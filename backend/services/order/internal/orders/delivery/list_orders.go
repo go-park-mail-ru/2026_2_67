@@ -13,16 +13,19 @@ import (
 	"vibe_market/backend/services/order/internal/orders/domain"
 )
 
+//easyjson:json
 type ordersResponse struct {
 	Orders     []orderResponse `json:"orders"`
 	NextCursor string          `json:"nextCursor"`
 }
 
+//easyjson:json
 type orderCursorJSON struct {
 	CreatedAt time.Time `json:"createdAt"`
 	ID        int64     `json:"id"`
 }
 
+//easyjson:json
 type pickupPointResponse struct {
 	ID        int64   `json:"id"`
 	Longitude float64 `json:"longitude"`
@@ -31,6 +34,7 @@ type pickupPointResponse struct {
 	EndTime   string  `json:"endTime"`
 }
 
+//easyjson:json
 type productResponse struct {
 	ProductID       int64    `json:"id"`
 	Name            string   `json:"name"`
@@ -44,6 +48,7 @@ type productResponse struct {
 	TotalPrice      float64  `json:"totalPrice"`
 }
 
+//easyjson:json
 type orderResponse struct {
 	ID          int64               `json:"id"`
 	Status      string              `json:"status"`

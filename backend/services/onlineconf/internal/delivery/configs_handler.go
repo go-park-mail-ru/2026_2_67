@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 )
 
+//easyjson:json
 type configItemResponse struct {
 	ID          int64           `json:"id"`
 	Key         string          `json:"key"`
@@ -24,10 +25,12 @@ type configItemResponse struct {
 	UpdatedAt   time.Time       `json:"updatedAt"`
 }
 
+//easyjson:json
 type configsResponse struct {
 	Configs []configItemResponse `json:"configs"`
 }
 
+//easyjson:json
 type postConfigRequest struct {
 	Key         *string          `json:"key"`
 	Scope       *string          `json:"scope"`
@@ -36,6 +39,7 @@ type postConfigRequest struct {
 	Description string           `json:"description"`
 }
 
+//easyjson:json
 type putConfigRequest struct {
 	ValueType   *string          `json:"valueType"`
 	Value       *json.RawMessage `json:"value"`

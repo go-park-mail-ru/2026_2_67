@@ -8,6 +8,7 @@ import (
 	"go.uber.org/zap"
 )
 
+//easyjson:json
 type meResponse struct {
 	UserID int64  `json:"userId"`
 	Role   string `json:"role"`

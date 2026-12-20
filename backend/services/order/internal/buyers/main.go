@@ -13,6 +13,7 @@ import (
 
 func NewServeMux(
 	basketRepo domain.BasketRepo,
+	notificationRepo domain.NotificationRepo,
 	authClient *middleware.Client,
 	baseLogger *zap.Logger,
 ) *http.ServeMux {
@@ -35,5 +36,15 @@ func NewServeMux(
 	mux.Handle("/{id}/basket/preview",
 		common.RequireHTTPMethodMiddleware(http.MethodPost)(authClient.Middleware(http.HandlerFunc(buyersHandler.PreviewBasket))))
 
+	mux.Handle("POST /{id}/basket/promo", authClient.Middleware(http.HandlerFunc(buyersHandler.PreviewPromocode)))
+	notifications := delivery.NewNotificationsHandler(usecase.NotificationsUsecase{NotificationRepo: notificationRepo}, baseLogger)
+	mux.Handle("GET /{id}/notifications", authClient.Middleware(http.HandlerFunc(notifications.Notifications)))
+	mux.Handle("GET /{id}/notifications/unread-count", authClient.Middleware(http.HandlerFunc(notifications.UnreadCount)))
+	mux.Handle("PATCH /{id}/notifications/{notificationId}", authClient.Middleware(http.HandlerFunc(notifications.PatchNotification)))
+	mux.Handle("PATCH /{id}/notifications/read-all", authClient.Middleware(http.HandlerFunc(notifications.PatchReadAll)))
+
+	mux.Handle("DELETE /{id}/notifications/{notificationId}", authClient.Middleware(notifications.SetDeleted(true)))
+	mux.Handle("POST /{id}/notifications/{notificationId}/restore", authClient.Middleware(notifications.SetDeleted(false)))
+	mux.Handle("DELETE /{id}/notifications", authClient.Middleware(http.HandlerFunc(notifications.Clear)))
 	return mux
 }

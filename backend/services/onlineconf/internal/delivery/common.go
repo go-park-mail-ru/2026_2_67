@@ -14,6 +14,7 @@ type contextKey string
 
 const AdminContextKey contextKey = "OnlineConfAdmin"
 
+//easyjson:json
 type errorResponse struct {
 	ErrMessage string `json:"errMessage"`
 }

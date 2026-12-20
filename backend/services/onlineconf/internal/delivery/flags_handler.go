@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 )
 
+//easyjson:json
 type flagItemResponse struct {
 	ID             int64     `json:"id"`
 	Key            string    `json:"key"`
@@ -26,10 +27,12 @@ type flagItemResponse struct {
 	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
+//easyjson:json
 type flagsResponse struct {
 	Flags []flagItemResponse `json:"flags"`
 }
 
+//easyjson:json
 type postFlagRequest struct {
 	Key            *string `json:"key"`
 	Scope          *string `json:"scope"`
@@ -40,6 +43,7 @@ type postFlagRequest struct {
 	Description    string  `json:"description"`
 }
 
+//easyjson:json
 type putFlagRequest struct {
 	Enabled        *bool   `json:"enabled"`
 	RolloutPercent *int    `json:"rolloutPercent"`
@@ -48,6 +52,7 @@ type putFlagRequest struct {
 	Description    string  `json:"description"`
 }
 
+//easyjson:json
 type evaluateFlagResponse struct {
 	FlagID  int64  `json:"flagId"`
 	Key     string `json:"key"`

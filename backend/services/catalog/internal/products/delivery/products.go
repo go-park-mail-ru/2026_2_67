@@ -10,6 +10,7 @@ import (
 	"vibe_market/backend/services/catalog/internal/products/domain"
 )
 
+//easyjson:json
 type cursorBase64 struct {
 	CreatedAt time.Time         `json:"created_at"`
 	BuyCount  uint              `json:"buy_count"`
@@ -47,6 +48,7 @@ func decodeCursor(cursor string) (cursorBase64, error) {
 	return p, nil
 }
 
+//easyjson:json
 type productResponse struct {
 	ID              int64    `json:"id"`
 	Name            string   `json:"name"`
@@ -62,6 +64,7 @@ type productResponse struct {
 	SellerAvatarURL string   `json:"sellerAvatarURL"`
 }
 
+//easyjson:json
 type productsResponse struct {
 	Products       []productResponse `json:"products"`
 	PriceResultMin float64           `json:"priceResultMin"`

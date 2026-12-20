@@ -11,11 +11,12 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+	"vibe_market/backend/services/catalog/internal/promocodes"
 
 	authContract "vibe_market/backend/contracts/auth"
-	"vibe_market/backend/pkg/metrics"
 	catalogContract "vibe_market/backend/contracts/catalog"
 	stockContract "vibe_market/backend/contracts/stock"
+	"vibe_market/backend/pkg/metrics"
 	authmiddleware "vibe_market/backend/services/catalog/internal/authmiddleware"
 	"vibe_market/backend/services/catalog/internal/categories"
 	categoryRepoPostgres "vibe_market/backend/services/catalog/internal/categories/repository/postgres"
@@ -108,6 +109,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", metrics.Handler())
+	mux.Handle("GET /api/v1/promocodes", promocodes.Public(db))
 	mux.Handle("/api/v1/products/", http.StripPrefix("/api/v1/products", products.NewServeMux(productRepo, reviewRepo, orderRepo, onlineConf, logger, authClient)))
 	mux.Handle("/api/v1/categories/", http.StripPrefix("/api/v1/categories", categories.NewServeMux(categoryRepo, logger)))
 	mux.Handle("/api/v1/sellers/", http.StripPrefix("/api/v1/sellers", sellers.NewServeMux(sellerRepo, logger)))
